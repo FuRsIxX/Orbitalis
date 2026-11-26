@@ -477,8 +477,10 @@ public class LaunchTableRenderer implements BlockEntityRenderer<LaunchTableBlock
         poseStack.translate(-0.5F, -py, -0.5F - state.pivotBack);
         // Les tronçons, étage par étage : un étage largué se détache et s'éloigne, comme sur une fusée habitée.
         poseStack.translate(0.0F, 1.0F + state.ascent, 0.0F);
+        // L'air autour de la fusée, d'après la hauteur qu'on la voit monter : son panache s'y épanouit.
+        float thin = (float) Mth.clamp((state.ascent / com.orbitalis.phase1.spaceport.FlightProfile.BLOCKS_PER_KM - 14.0) / 46.0, 0.0, 1.0);
         CapsuleRenderer.submitStages(poseStack, collector, shape.parts(), shape.size(), 0, state.stageAges, (float) (state.time % 100_000.0), view,
-                !state.enginesOut);
+                !state.enginesOut, (float) thin);
         if (shape.boosters() > 0) {
             CapsuleRenderer.submitBoosters(poseStack, collector, 0, state.trench.getClockWise(), shape, state.boosterAge,
                     (float) (state.time % 100_000.0), view, !state.enginesOut);

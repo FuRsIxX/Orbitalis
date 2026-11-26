@@ -32,13 +32,18 @@ public class WarpLoadingScreen extends LevelLoadingScreen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        if (!WarpFx.active()) {
+        // Pendant un saut, ou à l'arrivée d'une montée sans coupure (voir OrbitArrival), on voit à travers.
+        if (!WarpFx.active() && !OrbitArrival.hidingLoad()) {
             super.extractBackground(graphics, mouseX, mouseY, partialTick);
         }
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        if (OrbitArrival.hidingLoad() && !WarpFx.active()) {
+            // Arrivée d'une montée : rien à dessiner, le ciel de l'orbite reprend l'image du ciel d'en haut.
+            return;
+        }
         if (!WarpFx.active()) {
             super.extractRenderState(graphics, mouseX, mouseY, partialTick);
             return;

@@ -247,12 +247,27 @@ public final class PilotControls {
         int tall = 0;
         if (capsule.isFollowingRocket() && capsule.flightShape() != null) {
             tall = capsule.flightShape().height();
+        } else if (capsule.separatedShape() != null && capsule.separationAge(0.0F) < 160.0F) {
+            // Le dernier étage vient de se séparer : la vue le garde un moment dans le champ, puis se rapproche.
+            tall = capsule.separatedShape().height();
+        } else if (OrbitArrival.separatedShape() != null && OrbitArrival.separationAge() < 160.0F) {
+            tall = OrbitArrival.separatedShape().height();
         } else if (capsule.getPhase() == CapsuleEntity.Phase.PAD && capsule.getTable() != null
                 && capsule.level().getBlockEntity(capsule.getTable()) instanceof com.orbitalis.phase1.spaceport.LaunchTableBlockEntity table && table.hasRocket()) {
             tall = table.rocketShape().height();
         }
-        event.setDistance(Math.max(event.getDistance(), tall > 0 ? Math.clamp(tall * 1.5F + 8.0F, 14.0F, 72.0F) : 8.0F));
+        float wanted = Math.max(event.getDistance(), tall > 0 ? Math.clamp(tall * 1.5F + 8.0F, 14.0F, 72.0F) : 8.0F);
+        // La vue s'éloigne ou se rapproche en douceur : jamais d'un coup, même au passage d'un monde à l'autre.
+        long now = System.nanoTime();
+        float seconds = cameraTime == 0L ? 1.0F : Math.clamp((now - cameraTime) / 1.0E9F, 0.0F, 0.25F);
+        cameraTime = now;
+        cameraDistance = cameraDistance <= 0.0F ? wanted : cameraDistance + (wanted - cameraDistance) * (1.0F - (float) Math.exp(-seconds * 0.8F));
+        event.setDistance(cameraDistance);
     }
+
+    /** Distance de la vue extérieure, telle qu'elle est en ce moment, et l'heure de sa dernière mise à jour. */
+    private static float cameraDistance;
+    private static long cameraTime;
 
     @SubscribeEvent
     static void onLayer(RenderGuiLayerEvent.Pre event) {

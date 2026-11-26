@@ -4292,6 +4292,12 @@ public class LaunchTableBlockEntity extends BlockEntity {
                 witnesses.add(agency);
             }
         }
+        // L'équipage emporte les relevés du sol : en montant, c'est la vraie région qu'il verra sous lui, jusqu'à l'orbite.
+        for (ServerPlayer player : level.players()) {
+            if (player.distanceToSqr(x, y, z) <= 64.0 * 64.0) {
+                sendSurveys(player);
+            }
+        }
         // La capsule existe dès le décollage, même sans équipage : un vol d'essai la ramène au sol comme les autres.
         CapsuleEntity capsule = capsule(true);
         removeRocketBlocks(level);
@@ -4497,9 +4503,19 @@ public class LaunchTableBlockEntity extends BlockEntity {
     // Relevés lointains, pour la carte de navigation
     // ------------------------------------------------------------------
 
-    /** Côté d'un relevé lointain, en cubes, et taille d'un cube en blocs : la région, puis le pays. */
+    /**
+     * Côté d'un relevé lointain, en cubes, et taille d'un cube en blocs : la région, le pays, puis la vue d'orbite (le sol
+     * qu'on voit sous soi en montant vers l'espace, jusqu'à l'horizon de l'orbite ; voir {@code PlanetSurface}).
+     */
     public static final int FAR_SIZE = 256;
-    public static final int[] FAR_STEP = {6, 128};
+    public static final int[] FAR_STEP = {6, 128, 32};
+    /** Rang, dans {@link com.orbitalis.core.network.SurveyPayload}, du relevé de la vue d'orbite (le 2 est celui des stations). */
+    public static final int FAR_ORBIT_LOD = 3;
+
+    /** Rang, dans les messages, du relevé lointain de ce rang-ci de la table. */
+    public static int farLodId(int index) {
+        return index == 2 ? FAR_ORBIT_LOD : index;
+    }
     /** Couleurs des relevés lointains : celles que la carte donne aux mêmes terrains, vus de près. */
     public static final int FAR_GRASS = 0x6D9930;
     public static final int FAR_FOREST = 0x2F7A22;
@@ -4511,7 +4527,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
     public static final int FAR_SHALLOW = 0x569FE2;
     public static final int FAR_SEA = 0x4389D4;
     public static final int FAR_DEEP = 0x3477C4;
-    private final int[][] farMaps = new int[2][];
+    private final int[][] farMaps = new int[FAR_STEP.length][];
     /** Relevé en cours de calcul, mené à part pour ne pas ralentir le serveur, et son rang (0 : la région). */
     private java.util.concurrent.CompletableFuture<int[]> farJob;
     private int farLod;
@@ -4561,7 +4577,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
             return;
         }
         farMaps[farLod] = cells;
-        com.orbitalis.core.network.ModNetwork.sendNear(level, 320.0, new com.orbitalis.core.network.SurveyPayload(worldPosition, farLod, cells),
+        com.orbitalis.core.network.ModNetwork.sendNear(level, 320.0, new com.orbitalis.core.network.SurveyPayload(worldPosition, farLodId(farLod), cells),
                 net.minecraft.world.phys.Vec3.atCenterOf(worldPosition));
         farLod++;
     }
@@ -4611,7 +4627,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
     public void sendSurveys(ServerPlayer player) {
         for (int lod = 0; lod < farMaps.length; lod++) {
             if (farMaps[lod] != null && farMaps[lod].length > 0) {
-                com.orbitalis.core.network.ModNetwork.send(player, new com.orbitalis.core.network.SurveyPayload(worldPosition, lod, farMaps[lod]));
+                com.orbitalis.core.network.ModNetwork.send(player, new com.orbitalis.core.network.SurveyPayload(worldPosition, farLodId(lod), farMaps[lod]));
             }
         }
     }

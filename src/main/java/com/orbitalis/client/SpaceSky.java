@@ -52,6 +52,11 @@ import net.neoforged.neoforge.client.CustomSkyboxRenderer;
 public final class SpaceSky implements CustomSkyboxRenderer {
     /** Nom du ciel, à donner au type de dimension ({@code neoforge:custom_skybox}). */
     public static final Identifier ID = Orbitalis.id("deep_space");
+    /**
+     * Le ciel de l'espace, unique : celui des orbites, et celui qu'on voit paraître au-dessus de la Terre en montant
+     * (voir {@link SpaceTransition}). Les mêmes étoiles, au même endroit, des deux côtés du passage d'un monde à l'autre.
+     */
+    public static final SpaceSky INSTANCE = new SpaceSky();
     private static final Identifier ATLAS = Orbitalis.id("space_sky");
     private static final float DISTANCE = 100.0F;
     /** Inclinaison du plan de la galaxie sur l'horizon, en degrés, et direction du bulbe le long de ce plan. */
@@ -63,7 +68,6 @@ public final class SpaceSky implements CustomSkyboxRenderer {
 
     private GpuBuffer mesh;
     private int indexCount;
-    private float builtForSun = Float.NaN;
     /** Vrai si le maillage a été bâti pour l'orbite de Proxima : son soleil est une naine rouge. */
     private boolean builtRed;
     /** Vrai s'il a été bâti hors de notre Galaxie : pas d'écharpe de la Voie lactée, une jeune étoile bleue. */
@@ -142,11 +146,10 @@ public final class SpaceSky implements CustomSkyboxRenderer {
         return galactic(longitude, (float) random.nextGaussian() * spread);
     }
 
-    private void build(float sunAngle, boolean red, boolean outside) {
+    private void build(boolean red, boolean outside) {
         if (mesh != null) {
             mesh.close();
         }
-        builtForSun = sunAngle;
         builtRed = red;
         builtOutside = outside;
         RandomSource random = RandomSource.createThreadLocalInstance(20_261_013L);
@@ -203,25 +206,6 @@ public final class SpaceSky implements CustomSkyboxRenderer {
                         tint(STAR_TINTS[random.nextInt(STAR_TINTS.length)], 1.0F));
                 quads++;
             }
-            // 6. Le Soleil : un grand halo, un halo serré, et son disque. Il est là où le place le monde.
-            Vector3f sun = new Vector3f(0.0F, 1.0F, 0.0F).rotateX(sunAngle).rotateY(-Mth.HALF_PI);
-            if (outside) {
-                // La jeune étoile de Tarentule b : bleue et blanche.
-                quad(builder, sun, 28.0F, 0.0F, 0, tint(0x8FB4FF, 0.35F));
-                quad(builder, sun, 12.0F, 0.0F, 0, tint(0xC8DAFF, 0.85F));
-                quad(builder, sun, 9.0F, 0.4F, 1, tint(0xEEF4FF, 1.0F));
-            } else if (red) {
-                // La naine rouge : plus grosse vue d'ici que le Soleil de la Terre, et rouge-orangé.
-                quad(builder, sun, 34.0F, 0.0F, 0, tint(0xFF5A32, 0.4F));
-                quad(builder, sun, 15.0F, 0.0F, 0, tint(0xFF8A50, 0.85F));
-                quad(builder, sun, 11.0F, 0.4F, 1, tint(0xFFC8A0, 1.0F));
-            } else {
-                quad(builder, sun, 26.0F, 0.0F, 0, tint(0xFFE9C0, 0.35F));
-                quad(builder, sun, 11.0F, 0.0F, 0, tint(0xFFF6E0, 0.8F));
-                quad(builder, sun, 9.0F, 0.4F, 1, tint(0xFFFFFF, 1.0F));
-            }
-            quads += 3;
-
             try (MeshData data = builder.buildOrThrow()) {
                 indexCount = data.drawState().indexCount();
                 mesh = RenderSystem.getDevice().createBuffer(() -> "Orbitalis space sky", 32, data.vertexBuffer());
@@ -264,6 +248,111 @@ public final class SpaceSky implements CustomSkyboxRenderer {
         }
     }
 
+    /** Rotation lente de la voûte, à cet instant : la même au-dessus de la Terre et en orbite. */
+    static float turn(Minecraft minecraft) {
+        return minecraft.level == null ? 0.0F : (minecraft.level.getGameTime() % (long) TURN_TICKS) / TURN_TICKS * Mth.TWO_PI;
+    }
+
+    /** La place du Soleil dans le ciel de ce monde-ci, s'il n'arrive pas d'une montée : il tourne avec la voûte. */
+    static Vector3f defaultSun(Minecraft minecraft) {
+        float sunAngle = (minecraft.level != null && com.orbitalis.phase2.survival.SpaceRules.isMoon(minecraft.level) ? 40.0F : 55.0F) * Mth.DEG_TO_RAD;
+        return new Vector3f(0.0F, 1.0F, 0.0F).rotateX(sunAngle).rotateY(-Mth.HALF_PI).rotateY(turn(minecraft));
+    }
+
+    /** Les étoiles, la Voie lactée et les nébuleuses, avec cette opacité (de 0 à 1). */
+    void drawStars(boolean red, boolean outside, float alpha) {
+        drawStars(red, outside, alpha, RenderPipelines.END_SKY);
+    }
+
+    /**
+     * Les mêmes, avec ce pipeline : au-dessus de l'Overworld, sans test de profondeur, pour que le disque du ciel du jeu,
+     * plus proche, ne les cache pas.
+     */
+    void drawStars(boolean red, boolean outside, float alpha, com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
+        if (alpha <= 0.002F) {
+            return;
+        }
+        if (mesh == null || red != builtRed || outside != builtOutside) {
+            build(red, outside);
+        }
+        DynamicTexture image = atlas();
+        Minecraft minecraft = Minecraft.getInstance();
+        RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
+        Matrix4fStack stack = RenderSystem.getModelViewStack();
+        stack.pushMatrix();
+        // La voûte tourne très lentement autour de l'axe du monde.
+        stack.rotateY(turn(minecraft));
+        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(stack), new org.joml.Vector4f(1.0F, 1.0F, 1.0F, alpha));
+        RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+        GpuBuffer indexBuffer = indices.getBuffer(indexCount);
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Orbitalis space sky",
+                target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+            pass.setPipeline(pipeline);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transforms);
+            pass.bindTexture("Sampler0", image.getTextureView(), image.getSampler());
+            pass.setVertexBuffer(0, mesh.slice());
+            pass.setIndexBuffer(indexBuffer, indices.type());
+            pass.drawIndexed(indexCount, 1, 0, 0, 0);
+        }
+        stack.popMatrix();
+    }
+
+    /**
+     * Le Soleil, dans cette direction : un grand halo, un halo serré, et son disque. {@code style} : 0 le Soleil, 1 la
+     * naine rouge de Proxima, 2 la jeune étoile bleue de Tarentule b.
+     */
+    void drawSun(Vector3f direction, int style, float alpha) {
+        drawSun(direction, style, alpha, RenderPipelines.END_SKY);
+    }
+
+    /** Le même, avec ce pipeline. */
+    void drawSun(Vector3f direction, int style, float alpha, com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
+        if (alpha <= 0.002F) {
+            return;
+        }
+        DynamicTexture image = atlas();
+        Minecraft minecraft = Minecraft.getInstance();
+        BufferBuilder builder = new BufferBuilder(new ByteBufferBuilder(DefaultVertexFormat.POSITION_TEX_COLOR.getVertexSize() * 12),
+                PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        if (style == 2) {
+            quad(builder, direction, 28.0F, 0.0F, 0, tint(0x8FB4FF, 0.35F));
+            quad(builder, direction, 12.0F, 0.0F, 0, tint(0xC8DAFF, 0.85F));
+            quad(builder, direction, 9.0F, 0.4F, 1, tint(0xEEF4FF, 1.0F));
+        } else if (style == 1) {
+            // La naine rouge : plus grosse vue d'ici que le Soleil de la Terre, et rouge-orangé.
+            quad(builder, direction, 34.0F, 0.0F, 0, tint(0xFF5A32, 0.4F));
+            quad(builder, direction, 15.0F, 0.0F, 0, tint(0xFF8A50, 0.85F));
+            quad(builder, direction, 11.0F, 0.4F, 1, tint(0xFFC8A0, 1.0F));
+        } else {
+            quad(builder, direction, 26.0F, 0.0F, 0, tint(0xFFE9C0, 0.35F));
+            quad(builder, direction, 11.0F, 0.0F, 0, tint(0xFFF6E0, 0.8F));
+            quad(builder, direction, 9.0F, 0.4F, 1, tint(0xFFFFFF, 1.0F));
+        }
+        try (MeshData data = builder.build()) {
+            if (data == null) {
+                return;
+            }
+            int count = data.drawState().indexCount();
+            RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
+            GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(RenderSystem.getModelViewStack()),
+                    new org.joml.Vector4f(1.0F, 1.0F, 1.0F, alpha));
+            RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+            GpuBuffer indexBuffer = indices.getBuffer(count);
+            try (GpuBuffer vertices = RenderSystem.getDevice().createBuffer(() -> "Orbitalis sun", GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
+                    RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Orbitalis sun",
+                            target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+                pass.setPipeline(pipeline);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transforms);
+                pass.bindTexture("Sampler0", image.getTextureView(), image.getSampler());
+                pass.setVertexBuffer(0, vertices.slice());
+                pass.setIndexBuffer(indexBuffer, indices.type());
+                pass.drawIndexed(count, 1, 0, 0, 0);
+            }
+        }
+    }
+
     @Override
     public boolean renderSky(LevelRenderState levelRenderState, SkyRenderState sky, Matrix4fc modelViewMatrix, Runnable setupFog) {
         if (shadersActive()) {
@@ -274,40 +363,18 @@ public final class SpaceSky implements CustomSkyboxRenderer {
             WarpFx.renderTunnel(Minecraft.getInstance());
             return true;
         }
-        // Le Soleil du ciel spatial a sa place à lui, dans chaque monde : l'angle solaire de la dimension, lui, est réglé
-        // sous l'horizon, pour que les packs de shaders y dessinent la nuit de l'espace.
-        Minecraft client = Minecraft.getInstance();
-        float sunAngle = (client.level != null && com.orbitalis.phase2.survival.SpaceRules.isMoon(client.level) ? 40.0F : 55.0F) * Mth.DEG_TO_RAD;
-        boolean red = client.level != null && (com.orbitalis.phase2.survival.SpaceRules.isProximaOrbit(client.level)
-                || com.orbitalis.phase2.survival.SpaceRules.isTrappistOrbit(client.level));
-        boolean outside = client.level != null && com.orbitalis.phase2.survival.SpaceRules.isTarantulaOrbit(client.level);
-        if (mesh == null || Math.abs(sunAngle - builtForSun) > 0.01F || red != builtRed || outside != builtOutside) {
-            build(sunAngle, red, outside);
-        }
-        DynamicTexture image = atlas();
         Minecraft minecraft = Minecraft.getInstance();
-        RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
-        float time = minecraft.level == null ? 0.0F : (minecraft.level.getGameTime() % (long) TURN_TICKS) / TURN_TICKS;
-        Matrix4fStack stack = RenderSystem.getModelViewStack();
-        stack.pushMatrix();
-        // Le ciel tourne très lentement autour de l'axe du monde.
-        stack.rotateY(time * Mth.TWO_PI);
-        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(stack));
-        RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-        GpuBuffer indexBuffer = indices.getBuffer(indexCount);
-        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Orbitalis space sky",
-                target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-            pass.setPipeline(RenderPipelines.END_SKY);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", transforms);
-            pass.bindTexture("Sampler0", image.getTextureView(), image.getSampler());
-            pass.setVertexBuffer(0, mesh.slice());
-            pass.setIndexBuffer(indexBuffer, indices.type());
-            pass.drawIndexed(indexCount, 1, 0, 0, 0);
-        }
-        stack.popMatrix();
+        boolean red = minecraft.level != null && (com.orbitalis.phase2.survival.SpaceRules.isProximaOrbit(minecraft.level)
+                || com.orbitalis.phase2.survival.SpaceRules.isTrappistOrbit(minecraft.level));
+        boolean outside = minecraft.level != null && com.orbitalis.phase2.survival.SpaceRules.isTarantulaOrbit(minecraft.level);
+        drawStars(red, outside, 1.0F);
+        // Le Soleil a sa place à lui, dans chaque monde (l'angle solaire de la dimension, lui, est réglé sous l'horizon,
+        // pour que les packs de shaders y dessinent la nuit de l'espace). Juste après une montée, il part de là où on le
+        // voyait au-dessus de la Terre, et rejoint peu à peu sa place (voir OrbitArrival).
+        Vector3f sun = OrbitArrival.sun(defaultSun(minecraft));
+        drawSun(sun, red ? 1 : outside ? 2 : 0, 1.0F);
         // Les astres : la planète sous l'orbite, la Lune, la planète bleue vue de la Lune, Jupiter vue d'Europe.
-        SkyBodies.render(minecraft, new Vector3f(0.0F, 1.0F, 0.0F).rotateX(sunAngle).rotateY(-Mth.HALF_PI));
+        SkyBodies.render(minecraft, sun);
         // Avant un saut et à la sortie, les étoiles s'étirent en traits.
         WarpFx.renderStreaks(minecraft);
         // Le ciel du jeu n'est pas dessiné par-dessus.

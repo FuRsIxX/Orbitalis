@@ -120,6 +120,19 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
         com.orbitalis.phase1.spaceport.RocketShape boosterShape;
         float boosterAge;
         boolean coasting;
+        /**
+         * Ce qui s'est séparé de la cabine à la fin de la poussée : les tronçons, leur diamètre, le rang du premier et
+         * celui de la cabine, et le temps écoulé depuis (en ticks ; négatif sans séparation).
+         */
+        List<com.orbitalis.phase1.spaceport.RocketBlock.Part> separatedParts = List.of();
+        com.orbitalis.phase1.spaceport.RocketBlock.Size separatedSize = com.orbitalis.phase1.spaceport.RocketBlock.Size.SLIM;
+        int separatedFrom;
+        int separatedCabin;
+        float separationAge = -1.0F;
+        /** L'air raréfié autour de la fusée, de 0 (au sol) à 1 (le vide) : son panache s'y épanouit. */
+        float thin;
+        /** Force du cône de condensation de la pression maximale, de 0 à 1. */
+        float vapor;
         /** Ce qui brûle sur la cabine seule : 0 rien, 1 le moteur lunaire en descente, 2 le même au décollage, 3 la tour de sauvetage. */
         int burning;
         /** Force du plasma de rentrée, de 0 à 1, d'après la vitesse de chute de la cabine. */
@@ -178,6 +191,32 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
                 : burningPhase == CapsuleEntity.Phase.ABORT ? 3 : 0;
         com.orbitalis.phase1.spaceport.RocketShape shape = capsule.isFollowingRocket() ? capsule.flightShape() : null;
         state.rocketParts = shape == null ? List.of() : shape.parts();
+        // L'air autour de la fusée : son altitude, celle des instruments au-delà de ce qu'on la voit monter.
+        float km = Math.max(capsule.flightKm(), (float) ((capsule.getY() - capsule.level().getSeaLevel()) / com.orbitalis.phase1.spaceport.FlightProfile.BLOCKS_PER_KM));
+        state.thin = ramp(km, 14.0F, 60.0F);
+        state.vapor = shape == null || capsule.isCoasting() ? 0.0F : ramp(km, 7.0F, 10.0F) * (1.0F - ramp(km, 13.0F, 17.0F));
+        // La séparation de fin de poussée : vue de la capsule elle-même, ou, juste après le passage en orbite, reprise
+        // de ce qu'on voyait au-dessus de la Terre.
+        state.separationAge = -1.0F;
+        state.separatedParts = List.of();
+        if (shape == null) {
+            com.orbitalis.phase1.spaceport.RocketShape gone = capsule.separatedShape();
+            float age = capsule.separationAge(partialTicks);
+            int from = capsule.separatedFrom();
+            if (gone == null && com.orbitalis.client.OrbitArrival.separatedShape() != null
+                    && capsule.getFirstPassenger() == net.minecraft.client.Minecraft.getInstance().player) {
+                gone = com.orbitalis.client.OrbitArrival.separatedShape();
+                age = com.orbitalis.client.OrbitArrival.separationAge();
+                from = com.orbitalis.client.OrbitArrival.separatedFrom();
+            }
+            if (gone != null && age >= 0.0F && age < SEPARATION_TICKS) {
+                state.separatedParts = gone.parts();
+                state.separatedSize = gone.size();
+                state.separatedFrom = from;
+                state.separatedCabin = Math.max(0, com.orbitalis.phase1.spaceport.RocketShape.cabinIndex(gone.parts()));
+                state.separationAge = age;
+            }
+        }
         if (shape != null) {
             state.rocketSize = shape.size();
             state.cabin = Math.max(0, com.orbitalis.phase1.spaceport.RocketShape.cabinIndex(shape.parts()));
@@ -230,6 +269,12 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
         state.stickPitch = screen.stickPitch;
         state.stickRoll = screen.stickRoll;
         state.stickYaw = screen.stickYaw;
+    }
+
+    /** De 0 à 1, en douceur, quand {@code value} passe de {@code from} à {@code to}. */
+    private static float ramp(float value, float from, float to) {
+        float t = Mth.clamp((value - from) / (to - from), 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
     }
 
     /** Lumière minimale de la cabine, plafonniers allumés. */
@@ -506,6 +551,9 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
         if (!state.rocketParts.isEmpty()) {
             submitRocket(state, poseStack, collector, camera.orientation);
         } else if (state.exposed) {
+            if (!state.separatedParts.isEmpty()) {
+                submitSeparation(state, poseStack, collector, camera.orientation);
+            }
             if (state.burning != 0) {
                 // Le moteur du vaisseau lunaire souffle sous lui ; les moteurs de la tour de sauvetage, au-dessus de la cabine.
                 poseStack.pushPose();
@@ -575,7 +623,18 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
      * et il bascule lentement sur lui-même avant de disparaître au loin.
      */
     private static void submitRocket(State state, PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view) {
-        submitStages(poseStack, collector, state.rocketParts, state.rocketSize, state.cabin, state.stageAges, state.ageInTicks, view, !state.coasting);
+        submitStages(poseStack, collector, state.rocketParts, state.rocketSize, state.cabin, state.stageAges, state.ageInTicks, view, !state.coasting,
+                state.thin);
+        if (state.vapor > 0.01F) {
+            // La pression maximale : l'air comprimé condense en un cône de brume autour du haut de la fusée, qui file
+            // vers l'arrière.
+            boolean wide = state.rocketSize == com.orbitalis.phase1.spaceport.RocketBlock.Size.LARGE;
+            poseStack.pushPose();
+            poseStack.translate(0.5F, state.rocketParts.size() - state.cabin - (wide ? 3.0F : 1.6F), 0.5F);
+            submitPuffs(poseStack, collector, view, state.ageInTicks * 2.2F, 26, wide ? 0.9F : 0.45F, wide ? 4.5F : 2.6F, -1.0F, 0.5F, wide ? 2.2F : 1.3F,
+                    wide ? 1.7F : 0.85F, VAPOR, 0.6F * state.vapor);
+            poseStack.popPose();
+        }
         if (state.boosterSide != null) {
             submitBoosters(poseStack, collector, state.cabin, state.boosterSide, state.boosterShape, state.boosterAge, state.ageInTicks, view,
                     !state.coasting);
@@ -592,6 +651,16 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
      */
     static void submitStages(PoseStack poseStack, SubmitNodeCollector collector, List<com.orbitalis.phase1.spaceport.RocketBlock.Part> parts,
             com.orbitalis.phase1.spaceport.RocketBlock.Size size, int base, float[] ages, float time, org.joml.Quaternionf view, boolean burning) {
+        submitStages(poseStack, collector, parts, size, base, ages, time, view, burning, 0.0F);
+    }
+
+    /**
+     * La même colonne, dans un air plus ou moins raréfié ({@code thin}, de 0 au sol à 1 dans le vide) : au sol, le dard est
+     * serré, ponctué de disques de choc ; en montant, il s'élargit, s'allonge et pâlit en un grand panache.
+     */
+    static void submitStages(PoseStack poseStack, SubmitNodeCollector collector, List<com.orbitalis.phase1.spaceport.RocketBlock.Part> parts,
+            com.orbitalis.phase1.spaceport.RocketBlock.Size size, int base, float[] ages, float time, org.joml.Quaternionf view, boolean burning,
+            float thin) {
         // Le dard des moteurs de l'étage allumé : le premier qui n'a pas été largué.
         int lit = 0;
         for (int stage = 0; stage < ages.length && ages[stage] >= 0.0F; stage++) {
@@ -601,7 +670,18 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
         if (burning) {
             poseStack.pushPose();
             poseStack.translate(0.5F, lit - base + 0.15F, 0.5F);
-            submitPlume(poseStack, collector, wide ? 2.6F : 1.0F, wide ? 11.0F : 5.5F, time, view);
+            float width = (wide ? 2.6F : 1.0F) * (1.0F + 1.4F * thin);
+            float length = (wide ? 11.0F : 5.5F) * (1.0F + 0.6F * thin);
+            submitPlume(poseStack, collector, width, length, time, view);
+            if (thin < 0.35F) {
+                // Près du sol, l'air presse le jet : des disques de choc brillent en chapelet dans le dard.
+                submitShockDiamonds(poseStack, collector, view, time, width, length, 1.0F - thin / 0.35F);
+            }
+            if (thin > 0.02F) {
+                // Plus haut, plus rien ne retient les gaz : ils s'épanouissent en un vaste panache pâle.
+                submitPuffs(poseStack, collector, view, time * 0.6F, 16, width * (0.6F + 2.4F * thin), length * (1.2F + 1.4F * thin), -1.0F,
+                        width * 0.6F, width * (1.4F + 3.0F * thin), width * 0.3F, VACUUM_PLUME, 0.55F * thin);
+            }
             poseStack.popPose();
         }
         int from = 0;
@@ -733,6 +813,87 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
     private static final net.minecraft.resources.Identifier PUFF = com.orbitalis.Orbitalis.id("textures/entity/exhaust_puff.png");
 
     /**
+     * Les disques de choc d'un jet dans l'air dense : un chapelet de nœuds brillants le long du dard, de plus en plus
+     * espacés et pâles vers son bout, qui palpitent avec la combustion. Chacun fait face à la caméra.
+     */
+    static void submitShockDiamonds(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float time, float width,
+            float length, float strength) {
+        org.joml.Quaternionf local = poseStack.last().pose().getUnnormalizedRotation(new org.joml.Quaternionf()).normalize().conjugate();
+        org.joml.Vector3f right = local.transform(view.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F)));
+        org.joml.Vector3f up = local.transform(view.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F)));
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(PUFF), (pose, buffer) -> {
+            for (int k = 0; k < 5; k++) {
+                float cy = -length * (0.1F + 0.13F * k + 0.012F * k * k);
+                float pulse = 0.8F + 0.2F * Mth.sin(time * 2.3F + k * 1.7F);
+                float size = width * (0.32F - 0.035F * k) * pulse;
+                int alpha = (int) (255.0F * strength * (1.0F - 0.16F * k) * pulse);
+                int tinted = Mth.clamp(alpha, 0, 255) << 24 | (k == 0 ? 0xFFFFFF : 0xFFF2C8);
+                float[][] corners = {{-1.0F, -1.0F, 0.0F, 1.0F}, {-1.0F, 1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F, 0.0F}, {1.0F, -1.0F, 1.0F, 1.0F}};
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int c = 0; c < 4; c++) {
+                        float[] corner = corners[pass == 0 ? c : 3 - c];
+                        // Un losange : le carré tourné d'un quart, étiré dans l'axe du jet.
+                        float a = (corner[0] - corner[1]) * 0.5F;
+                        float b = (corner[0] + corner[1]) * 0.9F;
+                        buffer.addVertex(pose, (right.x * a + up.x * b) * size, cy + (right.y * a + up.y * b) * size, (right.z * a + up.z * b) * size)
+                                .setColor(tinted).setUv(corner[2], corner[3]).setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
+                                .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+                    }
+                }
+            }
+        });
+    }
+
+    /** Temps pendant lequel on voit s'éloigner ce qui s'est séparé de la cabine à la fin de la poussée, en ticks. */
+    private static final float SEPARATION_TICKS = 400.0F;
+
+    /**
+     * La séparation de fin de poussée : les verrous lâchent dans un nuage de gaz, les ressorts écartent le dernier étage,
+     * qui recule dans l'axe de la cabine, de plus en plus vite (la cabine allume ses propulseurs pour s'en éloigner), et
+     * bascule lentement sur lui-même. Son moteur, coupé, rougeoie encore un instant.
+     */
+    private static void submitSeparation(State state, PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view) {
+        float age = state.separationAge;
+        int from = state.separatedFrom;
+        int cabin = state.separatedCabin;
+        if (from >= cabin) {
+            return;
+        }
+        float back = 0.025F * age + 0.0011F * age * age;
+        float middle = (from + cabin) * 0.5F - cabin;
+        poseStack.pushPose();
+        poseStack.translate(0.0F, -back, 0.0F);
+        poseStack.translate(0.5F, middle, 0.5F);
+        poseStack.mulPose(Axis.XP.rotationDegrees(age * 0.09F));
+        poseStack.mulPose(Axis.ZP.rotationDegrees(age * 0.05F));
+        poseStack.translate(-0.5F, -middle, -0.5F);
+        for (int i = from; i < cabin; i++) {
+            net.minecraft.world.level.block.state.BlockState part = com.orbitalis.core.registry.ModBlocks.ROCKET.get().defaultBlockState()
+                    .setValue(com.orbitalis.phase1.spaceport.RocketBlock.PART, state.separatedParts.get(i))
+                    .setValue(com.orbitalis.phase1.spaceport.RocketBlock.SIZE, state.separatedSize);
+            poseStack.pushPose();
+            poseStack.translate(0.0F, i - cabin, 0.0F);
+            ModelCache.get(part).submit(poseStack, collector, LightCoordsUtil.FULL_BRIGHT, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 0);
+            poseStack.popPose();
+        }
+        if (age < 30.0F) {
+            // La tuyère, encore brûlante, s'éteint.
+            poseStack.pushPose();
+            poseStack.translate(0.5F, from - cabin + 0.15F, 0.5F);
+            submitPuffs(poseStack, collector, view, state.ageInTicks, 8, 0.5F, 2.0F, -1.0F, 0.6F, 0.9F, 0.0F, FIRE, 1.0F - age / 30.0F);
+            poseStack.popPose();
+        }
+        poseStack.popPose();
+        if (age < 24.0F) {
+            // Les boulons pyrotechniques : un anneau de gaz blanc jaillit au joint, puis se dissipe.
+            poseStack.pushPose();
+            poseStack.translate(0.5F, -0.1F, 0.5F);
+            submitPuffs(poseStack, collector, view, age * 0.5F, 18, 2.2F, 0.6F, -1.0F, 0.6F, 1.8F, 0.6F, VAPOR, 1.0F - age / 24.0F);
+            poseStack.popPose();
+        }
+    }
+
+    /**
      * Des bouffées de flamme qui défilent le long d'un axe de l'engin, attachées à lui. Rien n'est gardé en mémoire
      * d'une image à l'autre : la place de chaque bouffée se calcule d'après l'heure. Elles naissent à l'origine,
      * s'en éloignent en s'écartant et en grossissant, passent du blanc au jaune, à l'orangé puis au rouge sombre, et
@@ -749,6 +910,17 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
      */
     static void submitPuffs(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float time, int count, float spread,
             float length, float direction, float small, float large, float ring) {
+        submitPuffs(poseStack, collector, view, time, count, spread, length, direction, small, large, ring, FIRE, 1.0F);
+    }
+
+    /** Couleurs d'une bouffée au fil de sa vie : la flamme, la brume blanche, le panache pâle du vide. */
+    static final int[] FIRE = {0xFFF6DC, 0xFFC850, 0xFF7A28, 0xB8381C};
+    static final int[] VAPOR = {0xFFFFFF, 0xF2F6FA, 0xE2E8EE, 0xC8D0D8};
+    static final int[] VACUUM_PLUME = {0xFFF4E0, 0xFFE2B8, 0xF2C8A0, 0xC8A088};
+
+    /** Les mêmes bouffées, avec ces couleurs et cette opacité (de 0 à 1). */
+    static void submitPuffs(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float time, int count, float spread,
+            float length, float direction, float small, float large, float ring, int[] palette, float opacity) {
         // Les axes de l'écran, exprimés dans le repère de l'engin : une bouffée dessinée sur eux fait face à la caméra.
         org.joml.Quaternionf local = poseStack.last().pose().getUnnormalizedRotation(new org.joml.Quaternionf()).normalize().conjugate();
         org.joml.Vector3f right = local.transform(view.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F)));
@@ -764,8 +936,8 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
                 float cz = Mth.sin(turn) * out;
                 float cy = direction * length * life * (0.75F + 0.25F * ((i * 3 % 4) / 3.0F));
                 float size = Mth.lerp(life, small, large) * 0.5F;
-                int alpha = (int) (235.0F * (1.0F - life) * Math.min(1.0F, life * 6.0F + 0.35F));
-                int color = life < 0.22F ? 0xFFF6DC : life < 0.5F ? 0xFFC850 : life < 0.78F ? 0xFF7A28 : 0xB8381C;
+                int alpha = (int) (235.0F * opacity * (1.0F - life) * Math.min(1.0F, life * 6.0F + 0.35F));
+                int color = life < 0.22F ? palette[0] : life < 0.5F ? palette[1] : life < 0.78F ? palette[2] : palette[3];
                 int tinted = alpha << 24 | color;
                 float[][] corners = {{-1.0F, -1.0F, 0.0F, 1.0F}, {-1.0F, 1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F, 0.0F}, {1.0F, -1.0F, 1.0F, 1.0F}};
                 for (int pass = 0; pass < 2; pass++) {

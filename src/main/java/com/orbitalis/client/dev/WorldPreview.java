@@ -1866,6 +1866,54 @@ public final class WorldPreview {
         SHOTS.add(new Shot("sky_high", null, 0.5, 300.0, 0.5, 45.0F, 8.0F, 30));
         SHOTS.add(new Shot("sky_edge", null, 0.5, 480.0, 0.5, 45.0F, 8.0F, 30));
         SHOTS.add(new Shot("sky_space", null, 0.5, 760.0, 0.5, 45.0F, 8.0F, 30));
+        // La montée sans coupure (v2) : un pas de tir, une fusée orbitale habitée, le joueur à bord, puis une image toutes
+        // les 34 ticks jusqu'à l'arrivée en orbite. Chaque image prend la décision de vol dont la fenêtre est ouverte.
+        SHOTS.add(new Shot("ascent_pad", level -> {
+            buildPad(level, 70, 1, -70, 2);
+            if (level.getBlockEntity(at(70, 1, -70)) instanceof LaunchTableBlockEntity table) {
+                table.commission(true);
+                table.setReliable(true);
+            }
+            run(level, "gamemode creative @a");
+        }, 64.5, 6.0, -58.5, 200.0F, 10.0F, 320));
+        SHOTS.add(new Shot("ascent_board", level -> {
+            if (level.getBlockEntity(at(70, 1, -70)) instanceof LaunchTableBlockEntity table) {
+                ServerPlayer player = level.players().isEmpty() ? null : level.players().get(0);
+                String agency = player == null ? "preview" : ResearchManager.agencyKey(player);
+                boolean launched = table.launchForTest(level, com.orbitalis.core.creative.CreativeRockets.crewedOrbital(), agency);
+                com.orbitalis.phase2.flight.CapsuleEntity capsule = null;
+                for (var found : level.getEntitiesOfClass(com.orbitalis.phase2.flight.CapsuleEntity.class,
+                        new net.minecraft.world.phys.AABB(table.getBlockPos()).inflate(8.0, 64.0, 8.0))) {
+                    if (found.getPhase() == com.orbitalis.phase2.flight.CapsuleEntity.Phase.ASCENT) {
+                        capsule = found;
+                    }
+                }
+                boolean boarded = player != null && capsule != null && player.startRiding(capsule, true, false);
+                com.orbitalis.Orbitalis.LOGGER.info("APERCU montée : décollage {}, capsule {}, à bord {}", launched, capsule != null, boarded);
+            }
+        }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 10));
+        for (int frame = 0; frame < 92; frame++) {
+            // Les images « ascent_ » sont espacées de 34 ticks ; les « ascentfine_ », de 6 : pour voir le passage de près.
+            SHOTS.add(new Shot((frame < 52 ? "ascent_%02d" : "ascentfine_%02d").formatted(frame < 52 ? frame : frame - 52), level -> {
+                if (level.getBlockEntity(at(70, 1, -70)) instanceof LaunchTableBlockEntity table) {
+                    int open = table.flightOpen();
+                    com.orbitalis.phase1.spaceport.LaunchStep[] steps = {com.orbitalis.phase1.spaceport.LaunchStep.THROTTLE,
+                            com.orbitalis.phase1.spaceport.LaunchStep.STAGE, com.orbitalis.phase1.spaceport.LaunchStep.FAIRING,
+                            com.orbitalis.phase1.spaceport.LaunchStep.CUTOFF};
+                    for (int k = 0; k < steps.length; k++) {
+                        if ((open & 1 << k) != 0) {
+                            table.command(steps[k], "preview");
+                        }
+                    }
+                }
+                ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+                if (player != null) {
+                    com.orbitalis.Orbitalis.LOGGER.info("APERCU montée : {} y {} {}", player.level().dimension().identifier(),
+                            Math.round(player.getY()), player.getVehicle() instanceof com.orbitalis.phase2.flight.CapsuleEntity capsule
+                                    ? capsule.getPhase() : "à pied");
+                }
+            }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, frame < 52 ? 30 : 2));
+        }
         SHOTS.add(new Shot("crewed_arm_swing", level -> {
             if (level.getBlockEntity(at(-12, 1, 14)) instanceof LaunchTableBlockEntity table) {
                 table.setReliable(true);

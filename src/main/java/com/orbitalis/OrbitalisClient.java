@@ -127,7 +127,7 @@ public class OrbitalisClient {
     /** Le ciel de l'espace, celui de l'orbite et de la Lune : entièrement dessiné par le mod (voir SpaceSky). */
     @SubscribeEvent
     static void registerSkies(net.neoforged.neoforge.client.event.RegisterCustomEnvironmentEffectRendererEvent event) {
-        event.registerSkyboxRenderer(com.orbitalis.client.SpaceSky.ID, new com.orbitalis.client.SpaceSky());
+        event.registerSkyboxRenderer(com.orbitalis.client.SpaceSky.ID, com.orbitalis.client.SpaceSky.INSTANCE);
     }
 
     /** Rendus animés : la table de lancement dessine la tour de service et les bras du pas de tir. */
@@ -206,6 +206,7 @@ public class OrbitalisClient {
                 (payload, context) -> {
                     com.orbitalis.client.render.IsoMap.acceptSurvey(payload.table(), payload.lod(), payload.cells());
                     com.orbitalis.client.render.StationGlobe.accept(payload.table(), payload.lod(), payload.cells());
+                    com.orbitalis.client.PlanetSurface.accept(payload.table(), payload.lod(), payload.cells());
                 });
         // Relevé de prospection : il va à l'écran de la station qui l'a demandé.
         // L'observatoire : il va à l'écran de l'observatoire ouvert depuis cette station.

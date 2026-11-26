@@ -268,6 +268,35 @@ public class CapsuleEntity extends Entity {
     private static final EntityDataAccessor<Boolean> TITANIAN = SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.BOOLEAN);
     /** Vrai pour un vaisseau d'Europe. */
     private static final EntityDataAccessor<Boolean> EUROPAN = SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.BOOLEAN);
+    /** Vrai tant que la capsule est amarrée : les clients le lisent (leur caméra quitte alors la vue extérieure). */
+    private static final EntityDataAccessor<Boolean> DOCKED = SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.BOOLEAN);
+    /**
+     * Altitude du vol calculé pendant la montée, en km : au-delà de ce qu'on voit monter, la fusée gagne de l'altitude
+     * plus vite qu'elle ne s'élève dans le monde ; le ciel d'en haut s'y règle (voir {@code SpaceTransition}).
+     */
+    private static final EntityDataAccessor<Float> FLIGHT_KM = SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
+     * Hauteur, dans le monde, où une capsule en route vers l'orbite passe dans l'espace. Le ciel y est déjà celui de
+     * l'orbite, et le sol la Terre vue d'en haut (voir {@code SpaceTransition}) : le passage d'un monde à l'autre ne se
+     * voit pas. Une fusée qui coupe ses moteurs plus bas finit d'y monter sur son élan.
+     */
+    public static final double SPACE_HANDOFF_Y = 830.0;
+    /** Vitesse de la capsule au dernier tick où elle suivait sa fusée, en blocs par tick : elle la garde jusqu'à l'espace. */
+    private Vec3 burnVelocity;
+    /**
+     * Ticks passés sur l'élan depuis la fin de la poussée, et combien au moins avant de passer dans l'espace : le temps
+     * de voir le dernier étage se détacher de la capsule.
+     */
+    private int coastTicks;
+    public static final int SEPARATION_COAST = 60;
+
+    /** Côté client : la fusée dont la cabine s'est séparée à la fin de la poussée, et ce qui en restait. */
+    private com.orbitalis.phase1.spaceport.RocketShape separatedShape;
+    private int separatedFrom;
+    private int separatedAt;
+    private boolean clientWasFollowing;
+    private int clientLastStages;
     /** Prime de recherche du premier atterrissage sur Europe d'une agence. */
     private static final int REWARD_EUROPA_LANDING = 1500;
     /** Hauteur à laquelle le vaisseau arrive au-dessus de Titan, pour sa rentrée. */
@@ -322,6 +351,8 @@ public class CapsuleEntity extends Entity {
         builder.define(FLYING, false);
         builder.define(STAGES, 0);
         builder.define(MANUAL_CHUTE, false);
+        builder.define(DOCKED, false);
+        builder.define(FLIGHT_KM, 0.0F);
     }
 
     // ------------------------------------------------------------------
@@ -487,6 +518,21 @@ public class CapsuleEntity extends Entity {
             }
         }
         return start;
+    }
+
+    /** Côté client : la fusée dont la cabine s'est séparée à la fin de la poussée ({@code null} s'il n'y en a pas). */
+    public com.orbitalis.phase1.spaceport.RocketShape separatedShape() {
+        return separatedShape;
+    }
+
+    /** Côté client : rang du premier tronçon de ce qui s'est séparé de la cabine. */
+    public int separatedFrom() {
+        return separatedFrom;
+    }
+
+    /** Côté client : temps écoulé depuis la séparation de fin de poussée, en ticks ; -1 sans séparation. */
+    public float separationAge(float partialTick) {
+        return separatedShape == null ? -1.0F : tickCount - separatedAt + partialTick;
     }
 
     /** Côté client : temps écoulé depuis le largage d'un étage, en ticks, ou -1 s'il est encore attaché. */
@@ -835,9 +881,14 @@ public class CapsuleEntity extends Entity {
                 // D'abord la position de ce tick, puis le sillage : il part de là où la fusée se trouve vraiment.
                 interpolation.interpolate();
                 clientFlight();
+                clientWasFollowing = true;
+                clientLastStages = entityData.get(STAGES);
             } else {
                 Vec3 moved = table.flightOffset();
+                Vec3 before = position();
                 setPos(getTable().getX() + 0.5 + moved.x, base + Math.max(0.0, moved.y), getTable().getZ() + 0.5 + moved.z);
+                burnVelocity = position().subtract(before);
+                entityData.set(FLIGHT_KM, (float) table.flightAltitudeKm());
                 entityData.set(ATTITUDE, table.attitude());
                 entityData.set(STAGES, table.stagesPassed());
                 entityData.set(COASTING, table.enginesOut());
@@ -875,6 +926,15 @@ public class CapsuleEntity extends Entity {
             return;
         }
         if (level().isClientSide()) {
+            if (clientWasFollowing && (phase == Phase.ASCENT || phase == Phase.ORBIT)) {
+                // Fin de la poussée : les verrous lâchent, le dernier étage se détache de la cabine (voir CapsuleRenderer).
+                separatedShape = flightShape();
+                separatedFrom = separatedShape == null ? 0 : stageStart(separatedShape.parts(), clientLastStages);
+                separatedAt = tickCount;
+                level().playLocalSound(getX(), getY(), getZ(), com.orbitalis.core.registry.ModSounds.STAGE_SEPARATION.get(),
+                        net.minecraft.sounds.SoundSource.BLOCKS, 8.0F, 1.15F, false);
+            }
+            clientWasFollowing = false;
             seenStages = 0;
             // Hors de la montée, la capsule rejoint en douceur les positions envoyées par le serveur.
             interpolation.interpolate();
@@ -884,6 +944,7 @@ public class CapsuleEntity extends Entity {
         if (!(level() instanceof ServerLevel level)) {
             return;
         }
+        entityData.set(DOCKED, docked);
         // Séparée de sa fusée, la cabine garde l'orientation qu'elle avait, puis se redresse peu à peu : jamais d'un
         // coup. Tant que la tour de sauvetage pousse, elle ne se redresse pas du tout.
         org.joml.Quaternionf held = new org.joml.Quaternionf(entityData.get(ATTITUDE));
@@ -962,6 +1023,17 @@ public class CapsuleEntity extends Entity {
 
     /** Fin de la poussée : la suite dépend de ce que le lanceur a permis d'atteindre. */
     private void endOfBurn() {
+        // Vers l'orbite, avec un équipage : la capsule finit de monter sur son élan jusqu'à la hauteur où le ciel est
+        // celui de l'espace, puis elle y passe sans que rien ne se voie (voir SPACE_HANDOFF_Y).
+        if (isOrbital() && getFirstPassenger() instanceof ServerPlayer && level().dimension() == Level.OVERWORLD
+                && level() instanceof ServerLevel server && server.getServer().getLevel(SpaceRules.ORBIT) != null
+                && (getY() < SPACE_HANDOFF_Y || coastTicks++ < SEPARATION_COAST)) {
+            Vec3 velocity = burnVelocity == null ? new Vec3(0.0, 1.5, 0.0) : burnVelocity;
+            // Elle monte de plus en plus vite (le haut de la trajectoire, compressé), et sa dérive s'amortit.
+            burnVelocity = new Vec3(velocity.x * 0.97, Math.min(6.0, Math.max(velocity.y, 1.5) + 0.06), velocity.z * 0.97);
+            setPos(getX() + burnVelocity.x, getY() + burnVelocity.y, getZ() + burnVelocity.z);
+            return;
+        }
         originX = getX();
         originZ = getZ();
         // En orbite, c'est le pas de tir qui sert de repère, et non l'endroit où la poussée a emmené la fusée : la
@@ -1002,7 +1074,10 @@ public class CapsuleEntity extends Entity {
         station = rendezvous ? StationManager.nearest(level.getServer(), ResearchManager.agencyKey(player), originX, originZ) : null;
         docked = false;
         // En orbite libre, la capsule se tient à l'écart de la station, s'il y en a une au-dessus de ce site.
-        Vec3 parking = station != null ? approachStart(station)
+        // Arrivée sans coupure (la montée passe d'un monde à l'autre sans écran de chargement) : la station est encore
+        // au-delà de ce que le monde charge autour de la capsule. Elle paraît au loin, et la capsule la rejoint.
+        double far = (level.getServer().getPlayerList().getViewDistance() + 1) * 16.0 + 24.0;
+        Vec3 parking = station != null ? approachStart(station, Math.max(APPROACH_DISTANCE, far))
                 : new Vec3(originX + (rendezvous ? 0.0 : FREE_ORBIT_OFFSET), SpaceRules.PARKING_HEIGHT, originZ);
         player.sendSystemMessage(Component.translatable(station != null ? "capsule.orbitalis.rendezvous"
                 : canReachEuropa() ? "capsule.orbitalis.in_orbit_europa"
@@ -1611,7 +1686,12 @@ public class CapsuleEntity extends Entity {
 
     /** Point d'arrivée en orbite près d'une station : à distance du sas, dans son axe, un peu au-dessus. */
     private static Vec3 approachStart(BlockPos station) {
-        return StationManager.capsulePositionAt(station).add(0.0, APPROACH_HEIGHT, APPROACH_DISTANCE);
+        return approachStart(station, APPROACH_DISTANCE);
+    }
+
+    /** Le même point, à cette distance du sas. */
+    private static Vec3 approachStart(BlockPos station, double distance) {
+        return StationManager.capsulePositionAt(station).add(0.0, APPROACH_HEIGHT, distance);
     }
 
     /**
@@ -1638,7 +1718,8 @@ public class CapsuleEntity extends Entity {
             return;
         }
         // Vitesse proportionnelle à la distance restante : rapide de loin, très lente au contact.
-        double speed = Math.clamp(total * 0.035, 0.012, 0.45);
+        // De loin (arrivée sans coupure), elle va plus vite, et ralentit sans à-coup en approchant.
+        double speed = Math.clamp(total * 0.035, 0.012, Math.min(2.5, 0.45 + Math.max(0.0, total - 40.0) * 0.03));
         double step = Math.min(distance, speed);
         if (distance > 1.0E-6) {
             move(toTarget.scale(step / distance));
@@ -1664,9 +1745,14 @@ public class CapsuleEntity extends Entity {
         setPos(StationManager.capsulePositionAt(station).add(0.0, APPROACH_HEIGHT * distance / APPROACH_DISTANCE, distance));
     }
 
+    /** Altitude du vol calculé pendant la montée, en km ; 0 hors de la montée. */
+    public float flightKm() {
+        return getPhase() == Phase.ASCENT ? entityData.get(FLIGHT_KM) : 0.0F;
+    }
+
     /** Vrai si la capsule est amarrée à une station. */
     public boolean isDocked() {
-        return docked;
+        return level().isClientSide() ? entityData.get(DOCKED) : docked;
     }
 
     private void tickCoast() {
@@ -2073,6 +2159,11 @@ public class CapsuleEntity extends Entity {
         output.putDouble("sink_speed", sinkSpeed);
         output.putBoolean("manual_chute", isManualChute());
         output.putFloat("base_y", entityData.get(BASE_Y));
+        org.joml.Quaternionfc attitude = entityData.get(ATTITUDE);
+        output.putFloat("attitude_x", attitude.x());
+        output.putFloat("attitude_y", attitude.y());
+        output.putFloat("attitude_z", attitude.z());
+        output.putFloat("attitude_w", attitude.w());
         output.storeNullable("table", BlockPos.CODEC, getTable());
     }
 
@@ -2104,6 +2195,11 @@ public class CapsuleEntity extends Entity {
         sinkSpeed = input.getDoubleOr("sink_speed", 0.0);
         entityData.set(MANUAL_CHUTE, input.getBooleanOr("manual_chute", false));
         entityData.set(BASE_Y, input.getFloatOr("base_y", 0.0F));
+        org.joml.Quaternionf attitude = new org.joml.Quaternionf(input.getFloatOr("attitude_x", 0.0F), input.getFloatOr("attitude_y", 0.0F),
+                input.getFloatOr("attitude_z", 0.0F), input.getFloatOr("attitude_w", 1.0F));
+        if (attitude.lengthSquared() > 0.5F) {
+            entityData.set(ATTITUDE, attitude.normalize());
+        }
         entityData.set(TABLE, input.read("table", BlockPos.CODEC));
     }
 }

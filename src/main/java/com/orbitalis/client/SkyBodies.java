@@ -44,14 +44,16 @@ import net.minecraft.util.Mth;
  */
 final class SkyBodies {
     /** Altitude de la station au-dessus de la planète, et rayon de celle-ci, en unités du ciel. */
-    private static final float ALTITUDE = 9.0F;
-    private static final float RADIUS = 150.0F;
+    static final float ALTITUDE = 9.0F;
+    static final float RADIUS = 150.0F;
+    /** Rayon de la Terre, en km. */
+    static final double EARTH_RADIUS_KM = 6_371.0;
     /** Largeur d'une répétition de l'image du sol (512 pixels), en unités du ciel : un pixel fait un peu moins d'un quart. */
-    private static final float TILE = 120.0F;
+    static final float TILE = 120.0F;
     /** Taille de l'image du sol : assez grande pour qu'on ne la voie pas se répéter d'un horizon à l'autre. */
     private static final int GROUND = 512;
     /** Temps que met le sol à défiler d'une image entière, en ticks : six minutes. */
-    private static final float SCROLL_TICKS = 7_200.0F;
+    static final float SCROLL_TICKS = 7_200.0F;
     private static final int RINGS = 40;
     private static final int SEGMENTS = 72;
     /** Distance des astres du ciel, la même que celle des étoiles. */
@@ -79,23 +81,29 @@ final class SkyBodies {
         }
         var level = minecraft.level;
         float time = level.getGameTime();
+        // Le sol défile sous l'orbite, comme sous un satellite.
+        float scroll = time / SCROLL_TICKS * TILE;
         if (SpaceRules.isProximaOrbit(level)) {
-            planetBelow(minecraft, proximaTexture(), time, sun, 0xFF8A70, 0xFFB09A);
+            planetBelow(minecraft, proximaTexture(), scroll, 0.0F, time, sun, 0xFF8A70, 0xFFB09A, null);
         } else if (SpaceRules.isTrappistOrbit(level)) {
-            planetBelow(minecraft, trappistTexture(), time, sun, 0xC890A8, 0xE8B8C8);
+            planetBelow(minecraft, trappistTexture(), scroll, 0.0F, time, sun, 0xC890A8, 0xE8B8C8, null);
         } else if (SpaceRules.isKeplerOrbit(level)) {
-            planetBelow(minecraft, keplerTexture(), time, sun, 0xD8C890, 0xF0E4B8);
+            planetBelow(minecraft, keplerTexture(), scroll, 0.0F, time, sun, 0xD8C890, 0xF0E4B8, null);
         } else if (SpaceRules.isTarantulaOrbit(level)) {
             // Notre Galaxie, haute dans le ciel, puis la planète.
             DynamicTexture galaxy = milkyWayTexture();
             if (galaxy != null) {
                 disc(minecraft, galaxy, new Vector3f(-0.2F, 0.55F, -0.8F), 34.0F);
             }
-            planetBelow(minecraft, tarantulaTexture(), time, sun, 0xC8A0D8, 0xE8C8F0);
+            planetBelow(minecraft, tarantulaTexture(), scroll, 0.0F, time, sun, 0xC8A0D8, 0xE8C8F0, null);
         } else if (SpaceRules.isOrbit(level)) {
-            // La Lune, haute dans le ciel, puis la planète.
-            disc(minecraft, moonTexture(), new Vector3f(-0.45F, 0.62F, -0.64F), 4.5F);
-            planetBelow(minecraft, earthTexture(), time, sun, 0x8FC4FF, 0xC8E4FF);
+            // La Lune, haute dans le ciel, puis la Terre. Juste après une montée, elle est encore vue d'un peu plus
+            // haut, ou d'un peu plus bas, et son sol est la vraie région survolée (voir OrbitArrival).
+            disc(minecraft, moonTexture(), OrbitArrival.moon(MOON_FROM_ORBIT), 4.5F);
+            altitude = OrbitArrival.altitude(ALTITUDE);
+            planetBelow(minecraft, earthTexture(), OrbitArrival.groundX(scroll), OrbitArrival.groundZ(), time, sun, 0x8FC4FF, 0xC8E4FF,
+                    OrbitArrival.site());
+            altitude = ALTITUDE;
         } else if (SpaceRules.isMoon(level)) {
             disc(minecraft, earthDiscTexture(), new Vector3f(0.3F, 0.72F, 0.62F), 8.0F);
         } else if (SpaceRules.isEuropa(level)) {
@@ -107,23 +115,158 @@ final class SkyBodies {
     // La planète sous l'orbite
     // ------------------------------------------------------------------
 
-    /** Un point de la calotte, à l'angle {@code theta} du nadir et à l'azimut {@code phi}, sur une sphère de ce rayon. */
-    private static Vector3f capPoint(float radius, float theta, float phi) {
-        float altitude = ALTITUDE - (radius - RADIUS);
-        return new Vector3f(radius * Mth.sin(theta) * Mth.cos(phi), -(altitude + radius * (1.0F - Mth.cos(theta))),
-                radius * Mth.sin(theta) * Mth.sin(phi));
+    /** Direction de la Lune vue de l'orbite terrestre. */
+    static final Vector3f MOON_FROM_ORBIT = new Vector3f(-0.45F, 0.62F, -0.64F);
+    /**
+     * Blocs du monde par unité du ciel : la planète du ciel est le monde lui-même, à l'échelle du vol (seize blocs par
+     * kilomètre, celle de la montée visible ; voir {@code FlightProfile.BLOCKS_PER_KM}), sur une Terre de 6 371 km de
+     * rayon. L'orbite ({@link #ALTITUDE}) est alors à 382 km : la Terre vue d'en haut, le vrai sol et les instruments
+     * parlent de la même altitude.
+     */
+    static final double BLOCKS_PER_UNIT = com.orbitalis.phase1.spaceport.FlightProfile.BLOCKS_PER_KM * EARTH_RADIUS_KM / RADIUS;
+
+    /** Comment la planète est dessinée cette fois-ci : altitude (unités du ciel), opacité, distance, pipeline et vue. */
+    private static float altitude = ALTITUDE;
+    private static float opacity = 1.0F;
+    private static float distance;
+    private static com.mojang.blaze3d.pipeline.RenderPipeline pipeline = RenderPipelines.END_SKY;
+    private static org.joml.Matrix4fc view;
+
+    /**
+     * La Terre sous soi, vue d'au-dessus de l'Overworld (voir {@link SpaceTransition}) : à cette altitude, le sol à sa
+     * place dans le monde ({@code gx}, {@code gz} : la caméra, en unités du ciel depuis le pas de tir des relevés).
+     * {@code distance} 0 : dans le ciel, derrière tout ; sinon la calotte est ramenée à cette distance de la caméra (en
+     * blocs), avec ce pipeline et cette vue, pour couvrir le terrain du monde.
+     */
+    static void earthFromAbove(Minecraft minecraft, float altitude, float gx, float gz, Vector3f sun, PlanetSurface.Site site, float opacity,
+            float distance, com.mojang.blaze3d.pipeline.RenderPipeline pipeline, org.joml.Matrix4fc view) {
+        if (opacity <= 0.002F || minecraft.level == null) {
+            return;
+        }
+        SkyBodies.altitude = altitude;
+        SkyBodies.opacity = opacity;
+        SkyBodies.distance = distance;
+        SkyBodies.pipeline = pipeline;
+        SkyBodies.view = view;
+        try {
+            planetBelow(minecraft, earthTexture(), gx, gz, minecraft.level.getGameTime(), sun, 0x8FC4FF, 0xC8E4FF, site);
+        } finally {
+            SkyBodies.altitude = ALTITUDE;
+            SkyBodies.opacity = 1.0F;
+            SkyBodies.distance = 0.0F;
+            SkyBodies.pipeline = RenderPipelines.END_SKY;
+            SkyBodies.view = null;
+        }
     }
 
-    private static void planetBelow(Minecraft minecraft, DynamicTexture ground, float time, Vector3f sun, int haze, int glow) {
-        float horizon = (float) Math.acos(RADIUS / (RADIUS + ALTITUDE));
-        float scroll = time / SCROLL_TICKS;
-        // Le sol, éclairé par le Soleil, qui défile ; la brume bleue s'y épaissit vers l'horizon.
-        draw(minecraft, ground, cap(RADIUS, horizon, scroll, 0.0F, sun, -1, 0, TILE));
-        // Les nuages : une image deux fois plus serrée que le sol, qui dérive un peu plus vite que lui.
-        draw(minecraft, cloudTexture(), cap(RADIUS + 0.5F, horizon, scroll * 3.2F + 0.37F, scroll * 0.7F, sun, -1, 0, TILE / 2.0F));
+    /** La Lune, dans cette direction, avec cette opacité : vue d'au-dessus de l'Overworld, comme de l'orbite. */
+    static void moonFromAbove(Minecraft minecraft, Vector3f direction, float opacity) {
+        if (opacity <= 0.002F) {
+            return;
+        }
+        SkyBodies.opacity = opacity;
+        SkyBodies.pipeline = SpaceTransition.COVER_BLEND;
+        try {
+            disc(minecraft, moonTexture(), direction, 4.5F);
+        } finally {
+            SkyBodies.opacity = 1.0F;
+            SkyBodies.pipeline = RenderPipelines.END_SKY;
+        }
+    }
+
+    /** Un point de la calotte, à l'angle {@code theta} du nadir et à l'azimut {@code phi}, sur une sphère de ce rayon. */
+    private static Vector3f capPoint(float radius, float theta, float phi) {
+        float above = altitude - (radius - RADIUS);
+        Vector3f point = new Vector3f(radius * Mth.sin(theta) * Mth.cos(phi), -(above + radius * (1.0F - Mth.cos(theta))),
+                radius * Mth.sin(theta) * Mth.sin(phi));
+        // Ramenée près de la caméra, la calotte garde son dessin : seule sa profondeur change.
+        return distance > 0.0F ? point.normalize(distance) : point;
+    }
+
+    /**
+     * La planète sous soi. {@code gx}, {@code gz} : où est la caméra au-dessus du sol, en unités du ciel (le sol, ses
+     * relevés et ses nuages s'y calent) ; {@code site} : les relevés du vrai monde, posés sur le sol, s'il y en a.
+     */
+    private static void planetBelow(Minecraft minecraft, DynamicTexture ground, float gx, float gz, float time, Vector3f sun, int haze, int glow,
+            PlanetSurface.Site site) {
+        float horizon = (float) Math.acos(RADIUS / (RADIUS + altitude));
+        float du = gx / TILE;
+        float dv = gz / TILE;
+        // Le sol, éclairé par le Soleil ; la brume bleue s'y épaissit vers l'horizon.
+        draw(minecraft, ground, cap(RADIUS, horizon, du, dv, sun, -1, 0, TILE));
+        // Le vrai monde par-dessus, là où il est connu : le pays (cases de 128 blocs), la vue d'orbite (32), puis la région (6).
+        if (site != null) {
+            for (int slot : new int[] {PlanetSurface.COUNTRY, PlanetSurface.ORBIT, PlanetSurface.REGION}) {
+                DynamicTexture image = site.texture(slot);
+                if (image != null) {
+                    draw(minecraft, image, patch(site, slot, gx, gz, horizon, sun));
+                }
+            }
+        }
+        // Les nuages : une image deux fois plus serrée que le sol, posée sur lui, que le vent fait dériver. On ne les
+        // voit en couche que d'au-dessus.
+        float clouds = Mth.clamp((altitude - 0.9F) / 0.8F, 0.0F, 1.0F);
+        if (clouds > 0.0F) {
+            float wind = time / SCROLL_TICKS;
+            float kept = opacity;
+            opacity = kept * clouds;
+            draw(minecraft, cloudTexture(), cap(RADIUS + 0.5F, horizon, 2.0F * du + 1.2F * wind + 0.37F, 2.0F * dv + 0.7F * wind, sun, -1, 0,
+                    TILE / 2.0F));
+            opacity = kept;
+        }
         draw(minecraft, whiteTexture(), cap(RADIUS + 0.8F, horizon, 0.0F, 0.0F, null, haze, 1, TILE));
         // Le liseré de l'atmosphère, juste au-dessus de l'horizon.
         draw(minecraft, whiteTexture(), limb(horizon, glow));
+    }
+
+    /**
+     * Un relevé du vrai monde, posé sur la calotte : une grille de 64 × 64 carreaux, chacun à sa place dans le monde,
+     * ramenée sur la sphère autour du point sous la caméra. Ce qui passe l'horizon n'est pas dessiné.
+     */
+    private static BufferBuilder patch(PlanetSurface.Site site, int slot, float gx, float gz, float horizon, Vector3f sun) {
+        int grid = 64;
+        int size = com.orbitalis.phase1.spaceport.LaunchTableBlockEntity.FAR_SIZE;
+        int step = site.step(slot);
+        float[] edges = new float[grid + 1];
+        for (int i = 0; i <= grid; i++) {
+            // Bord de case, en unités du ciel depuis le pas de tir : la case n est centrée sur (n - 128) × pas.
+            edges[i] = (float) (((i * size / grid) - size / 2 - 0.5) * step / BLOCKS_PER_UNIT);
+        }
+        Vector3f[][] points = new Vector3f[grid + 1][grid + 1];
+        int[][] colors = new int[grid + 1][grid + 1];
+        for (int i = 0; i <= grid; i++) {
+            for (int j = 0; j <= grid; j++) {
+                float dx = edges[i] - gx;
+                float dz = edges[j] - gz;
+                float theta = Mth.sqrt(dx * dx + dz * dz) / RADIUS;
+                if (theta >= horizon) {
+                    continue;
+                }
+                float phi = (float) Math.atan2(dz, dx);
+                points[i][j] = capPoint(RADIUS, theta, phi);
+                Vector3f normal = new Vector3f(Mth.sin(theta) * Mth.cos(phi), Mth.cos(theta), Mth.sin(theta) * Mth.sin(phi));
+                int c = (int) ((0.55F + 0.45F * Math.max(0.0F, normal.dot(sun))) * 255);
+                colors[i][j] = 0xFF000000 | c << 16 | c << 8 | c;
+            }
+        }
+        BufferBuilder builder = new BufferBuilder(bytes(grid * grid), PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        for (int i = 0; i < grid; i++) {
+            for (int j = 0; j < grid; j++) {
+                if (points[i][j] == null || points[i + 1][j] == null || points[i + 1][j + 1] == null || points[i][j + 1] == null) {
+                    continue;
+                }
+                float u0 = i / (float) grid;
+                float u1 = (i + 1) / (float) grid;
+                float v0 = j / (float) grid;
+                float v1 = (j + 1) / (float) grid;
+                // Dans le même sens que la calotte : la face tournée vers la caméra.
+                builder.addVertex(points[i][j]).setUv(u0, v0).setColor(colors[i][j]);
+                builder.addVertex(points[i][j + 1]).setUv(u0, v1).setColor(colors[i][j + 1]);
+                builder.addVertex(points[i + 1][j + 1]).setUv(u1, v1).setColor(colors[i + 1][j + 1]);
+                builder.addVertex(points[i + 1][j]).setUv(u1, v0).setColor(colors[i + 1][j]);
+            }
+        }
+        return builder;
     }
 
     /**
@@ -222,13 +365,14 @@ final class SkyBodies {
             }
             int indexCount = data.drawState().indexCount();
             RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
-            GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f(RenderSystem.getModelViewStack()));
+            GpuBufferSlice transforms = RenderSystem.getDynamicUniforms().writeTransform(
+                    new Matrix4f(view != null ? view : RenderSystem.getModelViewStack()), new org.joml.Vector4f(1.0F, 1.0F, 1.0F, opacity));
             RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
             GpuBuffer indexBuffer = indices.getBuffer(indexCount);
             try (GpuBuffer vertices = RenderSystem.getDevice().createBuffer(() -> "Orbitalis sky body", GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
                     RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Orbitalis sky body",
                             target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-                pass.setPipeline(RenderPipelines.END_SKY);
+                pass.setPipeline(pipeline);
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transforms);
                 pass.bindTexture("Sampler0", image.getTextureView(), image.getSampler());
@@ -243,7 +387,7 @@ final class SkyBodies {
     // Les images
     // ------------------------------------------------------------------
 
-    private static DynamicTexture texture(String name, int size, boolean repeat) {
+    static DynamicTexture texture(String name, int size, boolean repeat) {
         return new DynamicTexture(() -> "Orbitalis " + name, size, size, false) {
             {
                 sampler = repeat ? RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)

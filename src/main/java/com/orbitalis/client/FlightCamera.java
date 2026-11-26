@@ -29,6 +29,9 @@ public final class FlightCamera {
     private static float lastYaw;
     private static float lastPitch;
     private static int still;
+    /** Ticks passés hors de la capsule pendant le vol, et combien on en attend avant de rendre la vue d'avant. */
+    private static int away;
+    private static final int AWAY_TICKS = 10;
 
     private FlightCamera() {
     }
@@ -38,7 +41,10 @@ public final class FlightCamera {
         Minecraft minecraft = Minecraft.getInstance();
         CapsuleEntity capsule = PilotControls.cabin();
         Player player = minecraft.player;
-        boolean now = capsule != null && capsule.isFollowingRocket() && player != null;
+        // De la montée jusqu'à l'amarrage, la vue reste à l'extérieur : le passage dans l'espace se fait sans coupure,
+        // et l'on voit la capsule rejoindre la station.
+        boolean now = capsule != null && player != null && (capsule.isFollowingRocket() || capsule.getPhase() == CapsuleEntity.Phase.ASCENT
+                || capsule.getPhase() == CapsuleEntity.Phase.ORBIT && !capsule.isDocked() && OrbitArrival.arrived());
         if (now && !ascending) {
             before = minecraft.options.getCameraType();
             if (before.isFirstPerson()) {
@@ -47,11 +53,17 @@ public final class FlightCamera {
             still = 0;
             lastYaw = player.getYRot();
             lastPitch = player.getXRot();
+        } else if (!now && ascending && ++away < AWAY_TICKS) {
+            // Au passage d'un monde à l'autre, le joueur retrouve sa capsule après quelques ticks : la vue attend.
+            return;
         } else if (!now && ascending) {
             if (before != null && minecraft.options.getCameraType() == CameraType.THIRD_PERSON_BACK) {
                 minecraft.options.setCameraType(before);
             }
             before = null;
+        }
+        if (now) {
+            away = 0;
         }
         ascending = now;
         if (!now || minecraft.isPaused() || minecraft.options.getCameraType().isFirstPerson()) {
