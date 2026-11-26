@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Спершу клацніть правою кнопкою на те, що хочете зв'язати: пульт, екран або станцію стеження.",
   "wireless.orbitalis.started.console": "Пульт вибрано: тепер клацніть правою кнопкою на майданчик (стіл, порт або плиту) чи на екран.",
   "wireless.orbitalis.started.display": "Екран вибрано: тепер клацніть правою кнопкою на майданчик, пульт запуску або станцію стеження.",
-  "wireless.orbitalis.started.station": "Станцію стеження вибрано: тепер клацніть правою кнопкою на екран."
+  "wireless.orbitalis.started.station": "Станцію стеження вибрано: тепер клацніть правою кнопкою на екран.",
+  "key.orbitalis.manual": "Ручне керування",
+  "pilot.orbitalis.manual.off": "%s: керувати самому",
+  "pilot.orbitalis.manual.on": "Вручну: летіть крізь кільця · %s: комп'ютер",
+  "pilot.orbitalis.manual.off_course": "Збилися з курсу: поверніться до кілець",
+  "pilot.orbitalis.manual.deviation": "відхилення %s бл."
 }

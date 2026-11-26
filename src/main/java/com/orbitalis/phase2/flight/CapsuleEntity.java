@@ -297,6 +297,10 @@ public class CapsuleEntity extends Entity {
     private int separatedAt;
     private boolean clientWasFollowing;
     private int clientLastStages;
+    /** Le pilote tient-il la fusée, et vers où pousse-t-il son nez ; âge de cette commande, en ticks. */
+    private boolean manualPilot;
+    private final org.joml.Vector3d steerPush = new org.joml.Vector3d();
+    private int steerAge = 100;
     /** Prime de recherche du premier atterrissage sur Europe d'une agence. */
     private static final int REWARD_EUROPA_LANDING = 1500;
     /** Hauteur à laquelle le vaisseau arrive au-dessus de Titan, pour sa rentrée. */
@@ -806,6 +810,16 @@ public class CapsuleEntity extends Entity {
         controlsAge = 0;
     }
 
+    /** Le pilote, à bord : il tient la fusée (ou la rend à l'ordinateur), et pousse son nez dans cette direction. */
+    public void setSteer(boolean manual, float x, float y, float z) {
+        manualPilot = manual;
+        steerPush.set(x, y, z);
+        if (steerPush.lengthSquared() > 1.0) {
+            steerPush.normalize();
+        }
+        steerAge = 0;
+    }
+
     private boolean control(int bit) {
         return (controls & bit) != 0;
     }
@@ -898,11 +912,21 @@ public class CapsuleEntity extends Entity {
                     // L'équipage ne pilote pas : la fusée suit sa trajectoire d'elle-même (l'ordinateur de bord tient le
                     // nez, faute de commandes). Il prend les décisions du vol, chacune dans sa fenêtre, d'une seule touche.
                     // Les touches de direction ne servent qu'aux QTE de stabilisation.
+                    // Pilote aux commandes (touche de pilotage manuel) : il tient la fusée, et suit les anneaux de la
+                    // trajectoire idéale, qu'on lui envoie au premier tick puis de temps en temps.
+                    boolean manual = manualPilot && ++steerAge < 40;
+                    table.pilotManually(manual, manual ? steerPush : new org.joml.Vector3d());
+                    if (manual && (steerAge == 1 || tickCount % 100 == 0) && table.idealPath() != null) {
+                        com.orbitalis.core.network.ModNetwork.send(pilot, new com.orbitalis.core.network.FlightPathPayload(getTable(),
+                                getTable().getX() + 0.5, base, getTable().getZ() + 0.5, LaunchTableBlockEntity.PATH_STRIDE, table.idealPath()));
+                    }
                     int steering = 0;
                     for (int bit : new int[] {PilotInputPayload.PITCH_DOWN, PilotInputPayload.PITCH_UP, PilotInputPayload.YAW_LEFT, PilotInputPayload.YAW_RIGHT}) {
                         steering |= control(bit) ? bit : 0;
                     }
-                    table.qteInput(steering);
+                    if (!manual) {
+                        table.qteInput(steering);
+                    }
                     boolean step = control(PilotInputPayload.STEP);
                     if (step && commandArmed) {
                         int open = table.flightOpen();

@@ -258,6 +258,9 @@ public final class OrbitalisGameTests {
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> PILOTED_FLIGHT =
             FUNCTIONS.register("piloted_flight", () -> OrbitalisGameTests::pilotedFlight);
 
+    private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> MANUAL_CORRIDOR =
+            FUNCTIONS.register("manual_corridor", () -> OrbitalisGameTests::manualCorridor);
+
     private static final DeferredHolder<Consumer<GameTestHelper>, Consumer<GameTestHelper>> CREWED_FLIGHT =
             FUNCTIONS.register("crewed_flight", () -> OrbitalisGameTests::crewedFlight);
 
@@ -437,6 +440,9 @@ public final class OrbitalisGameTests {
         // Trois vols avec un pilote à bord : l'orbite et le retour, l'éjection, l'écrasement.
         event.registerTest(Orbitalis.id("piloted_flight"), new FunctionGameTestInstance(
                 PILOTED_FLIGHT.getKey(), spaced(environment, emptyStructure, 6000)));
+        // Le pilotage à la main : sans toucher à rien, la fusée sort du couloir et le paie ; rendue à l'ordinateur, elle le suit.
+        event.registerTest(Orbitalis.id("manual_corridor"), new FunctionGameTestInstance(
+                MANUAL_CORRIDOR.getKey(), spaced(environment, emptyStructure, 900)));
         event.registerTest(Orbitalis.id("space_rules"), new FunctionGameTestInstance(
                 SPACE_RULES.getKey(), spaced(environment, emptyStructure, 20)));
         event.registerTest(Orbitalis.id("station_air"), new FunctionGameTestInstance(
@@ -3175,6 +3181,86 @@ helper.assertTrue(table.command(LaunchStep.VALVES, agency) == null && table.areV
      * <li>La même, sans armer les parachutes : la cabine s'écrase.</li>
      * </ol>
      */
+    /**
+     * Le pilotage à la main, par le couloir de la trajectoire idéale. Un pilote prend la main et ne touche à rien : la
+     * fusée garde son orientation, elle ne s'incline pas comme le veut la trajectoire, sort du couloir, et cet écart coûte
+     * de la vitesse. Il rend la main : l'ordinateur pilote, et il n'y a plus d'écart à mesurer.
+     */
+    private static void manualCorridor(GameTestHelper helper) {
+        BlockPos tablePos = new BlockPos(2, 2, 2);
+        helper.setBlock(tablePos, ModBlocks.LAUNCH_TABLE.get());
+        LaunchTableBlockEntity table = helper.getBlockEntity(tablePos, LaunchTableBlockEntity.class);
+        BlockPos center = helper.absolutePos(tablePos);
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                helper.getLevel().setChunkForced((center.getX() >> 4) + dx, (center.getZ() >> 4) + dz, true);
+            }
+        }
+        String agency = "test:manual";
+        CapsuleEntity[] capsule = new CapsuleEntity[1];
+        int[] step = {0};
+        double[] lossAtStart = {0.0};
+        helper.onEachTick(() -> {
+            RocketBreakup.forced = RocketBreakup.Damage.NONE;
+            com.orbitalis.phase1.spaceport.RocketMotion.testLimit = 24.0;
+            if (step[0] == 0) {
+                helper.assertTrue(table.launchForTest(helper.getLevel(), CreativeRockets.crewedOrbital(), agency), "pas de décollage");
+                capsule[0] = flyingCapsule(helper, tablePos);
+                helper.assertTrue(capsule[0] != null, "la capsule ne suit pas la fusée");
+                net.minecraft.server.level.ServerPlayer pilot = helper.makeMockServerPlayerInLevel();
+                pilot.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                helper.assertTrue(pilot.startRiding(capsule[0], true, false), "le pilote n'a pas pu monter à bord");
+                helper.assertTrue(table.idealPath() != null && table.idealPath().length > 30, "pas de trajectoire idéale");
+                step[0] = 1;
+                return;
+            }
+            if (table.getPhase() != LaunchTableBlockEntity.Phase.FLIGHT) {
+                return;
+            }
+            int flown = (int) table.phaseTicks();
+            // Les décisions du vol, chacune dans sa fenêtre : le pilote les prend, comme dans un vrai vol.
+            int open = table.flightOpen();
+            com.orbitalis.phase1.spaceport.LaunchStep[] steps = {com.orbitalis.phase1.spaceport.LaunchStep.THROTTLE,
+                    com.orbitalis.phase1.spaceport.LaunchStep.STAGE, com.orbitalis.phase1.spaceport.LaunchStep.FAIRING,
+                    com.orbitalis.phase1.spaceport.LaunchStep.CUTOFF};
+            for (int k = 0; k < steps.length; k++) {
+                if ((open & 1 << k) != 0) {
+                    table.command(steps[k], agency);
+                }
+            }
+            if (step[0] == 1) {
+                // Le pilote tient la fusée, mains immobiles : elle monte droit pendant que la trajectoire s'incline.
+                capsule[0].setSteer(true, 0.0F, 0.0F, 0.0F);
+                helper.assertTrue(flown < 700, "sans toucher à rien, la fusée aurait dû sortir du couloir : écart " + Math.round(table.deviation()));
+                if (table.deviation() > LaunchTableBlockEntity.CORRIDOR + 2.0) {
+                    helper.assertTrue(table.isPilotedManually(), "le pilote ne tient pas la fusée");
+                    lossAtStart[0] = table.steerLoss();
+                    step[0] = 10 + flown;
+                }
+                return;
+            }
+            if (step[0] >= 10) {
+                // Hors du couloir, chaque tick coûte de la vitesse.
+                capsule[0].setSteer(true, 0.0F, 0.0F, 0.0F);
+                if (flown >= step[0] - 10 + 20) {
+                    helper.assertTrue(table.steerLoss() > lossAtStart[0], "sortir du couloir aurait dû coûter de la vitesse");
+                    step[0] = 2;
+                }
+                return;
+            }
+            if (step[0] == 2) {
+                // Il rend la main : l'ordinateur reprend la trajectoire, l'écart n'est plus mesuré.
+                capsule[0].setSteer(false, 0.0F, 0.0F, 0.0F);
+                if (!table.isPilotedManually()) {
+                    helper.assertTrue(!table.isPilotedManually(), "l'ordinateur aurait dû reprendre la main");
+                    helper.assertTrue(table.deviation() == 0.0, "rendue à l'ordinateur, plus d'écart à mesurer");
+                    step[0] = 3;
+                    helper.succeed();
+                }
+            }
+        });
+    }
+
     private static void pilotedFlight(GameTestHelper helper) {
         BlockPos tablePos = new BlockPos(2, 2, 2);
         helper.setBlock(tablePos, ModBlocks.LAUNCH_TABLE.get());

@@ -32,6 +32,8 @@ public final class FlightCamera {
     /** Ticks passés hors de la capsule pendant le vol, et combien on en attend avant de rendre la vue d'avant. */
     private static int away;
     private static final int AWAY_TICKS = 10;
+    /** Ticks sans geste de la souris avant que la vue ne reprenne la poursuite de la fusée pilotée. */
+    private static final int CHASE_IDLE = 10;
 
     private FlightCamera() {
     }
@@ -71,10 +73,21 @@ public final class FlightCamera {
         }
         float yaw = player.getYRot();
         float pitch = player.getXRot();
+        net.minecraft.world.phys.Vec3 ahead = FlightCorridor.lookAhead();
         // Un geste de la souris rend la main au joueur ; immobile, la caméra reprend sa ronde.
         if (Math.abs(yaw - lastYaw) > 0.01F || Math.abs(pitch - lastPitch) > 0.01F) {
             still = 0;
-        } else if (++still > IDLE_TICKS) {
+        } else if (ahead != null && ++still > CHASE_IDLE) {
+            // Le pilote tient la fusée : la vue se place derrière elle et regarde le couloir, deux secondes devant.
+            net.minecraft.world.phys.Vec3 look = ahead.subtract(player.getEyePosition());
+            float wantedYaw = (float) (Math.toDegrees(Math.atan2(-look.x, look.z)));
+            // Le regard ne monte pas trop : la vue reste derrière la fusée, à peu près à sa hauteur, hors de son sillage.
+            float wantedPitch = net.minecraft.util.Mth.clamp((float) (-Math.toDegrees(Math.atan2(look.y, Math.hypot(look.x, look.z)))), -18.0F, 20.0F);
+            player.yRotO = yaw;
+            player.xRotO = pitch;
+            player.setYRot(yaw + net.minecraft.util.Mth.wrapDegrees(wantedYaw - yaw) * 0.12F);
+            player.setXRot(pitch + (wantedPitch - pitch) * 0.12F);
+        } else if (ahead == null && ++still > IDLE_TICKS) {
             player.yRotO = yaw;
             player.xRotO = pitch;
             player.setYRot(yaw + ORBIT_SPEED);

@@ -3796,6 +3796,91 @@ public class LaunchTableBlockEntity extends BlockEntity {
         return qteIndex >= 0 && qteKey != null ? 1 << qteKey[qteIndex] : 0;
     }
 
+    // ------------------------------------------------------------------
+    // Pilotage manuel : le couloir de la trajectoire idéale
+    // ------------------------------------------------------------------
+
+    /** Un point de la trajectoire idéale tous les tant de ticks. */
+    public static final int PATH_STRIDE = 4;
+    /** Demi-largeur du couloir que dessinent les anneaux, en blocs : au-delà, l'écart coûte de la vitesse. */
+    public static final double CORRIDOR = 10.0;
+    /** Vrai si le pilote tient lui-même la fusée, et vers où il pousse son nez (dans le monde). */
+    private boolean manualPilot;
+    private final org.joml.Vector3d steerWanted = new org.joml.Vector3d();
+    /** La trajectoire idéale du vol en cours, depuis la table : un point (x, y, z) tous les {@link #PATH_STRIDE} ticks. */
+    private float[] idealPath;
+    /** Écart entre la fusée et la trajectoire idéale, en blocs, quand le pilote la tient. */
+    private double deviation;
+
+    /**
+     * Le pilote, à bord : tient-il lui-même la fusée, et vers où pousse-t-il son nez. En prenant la main, il n'y a plus
+     * de QTE de stabilisation : c'est lui qui la stabilise.
+     */
+    public void pilotManually(boolean manual, org.joml.Vector3d push) {
+        if (manual && !manualPilot) {
+            // Les QTE prévus sont oubliés : rendue à l'ordinateur, la fusée en tirera d'autres au premier tick piloté.
+            qteState = QTE_NONE;
+            qteDrift = 0.0;
+            qteAt = null;
+        }
+        manualPilot = manual;
+        steerWanted.set(push);
+    }
+
+    /** Vrai si le pilote tient lui-même la fusée en ce moment. */
+    public boolean isPilotedManually() {
+        return manualPilot && !autoSequence && phase == Phase.FLIGHT;
+    }
+
+    /** Écart à la trajectoire idéale, en blocs (0 si l'ordinateur pilote). */
+    public double deviation() {
+        return deviation;
+    }
+
+    /** La trajectoire idéale du vol de cette fusée : celle que suit l'ordinateur de bord, calculée une fois. */
+    public float[] idealPath() {
+        if (idealPath == null && hasRocket()) {
+            idealPath = computeIdealPath();
+        }
+        return idealPath;
+    }
+
+    /** La montée que ferait la fusée si elle suivait exactement sa consigne, du décollage à la fin de la poussée. */
+    private float[] computeIdealPath() {
+        int ticks = flightTicks();
+        RocketAttitude guide = new RocketAttitude();
+        guide.reset(trenchDirection);
+        RocketMotion sim = new RocketMotion();
+        float[] out = new float[(ticks / PATH_STRIDE + 1) * 3];
+        for (int t = 1; t <= ticks; t++) {
+            org.joml.Vector3d course = guide.course(targetPitch(t / (double) ticks));
+            sim.step(course, enginesOut(t) ? 0.0 : 1.0);
+            if (t % PATH_STRIDE == 0) {
+                int k = t / PATH_STRIDE * 3;
+                org.joml.Vector3d offset = sim.offset();
+                out[k] = (float) offset.x;
+                out[k + 1] = (float) offset.y;
+                out[k + 2] = (float) offset.z;
+            }
+        }
+        return out;
+    }
+
+    /** Point de la trajectoire idéale à ce tick du vol, depuis la table. */
+    private org.joml.Vector3d idealOffset(int tick) {
+        float[] path = idealPath();
+        if (path == null) {
+            return null;
+        }
+        int points = path.length / 3;
+        double at = Math.clamp(tick / (double) PATH_STRIDE, 0.0, points - 1.0);
+        int k = (int) Math.floor(at);
+        int next = Math.min(points - 1, k + 1);
+        double f = at - k;
+        return new org.joml.Vector3d(Mth.lerp(f, path[k * 3], path[next * 3]), Mth.lerp(f, path[k * 3 + 1], path[next * 3 + 1]),
+                Mth.lerp(f, path[k * 3 + 2], path[next * 3 + 2]));
+    }
+
     /** Fatigue de la structure, de 0 à 1 : à 1, elle cède. */
     public float stress() {
         return Math.min(1.0F, aeroStress / (float) STRESS_LIMIT);
@@ -3813,12 +3898,17 @@ public class LaunchTableBlockEntity extends BlockEntity {
      * @return vrai si la fusée est perdue
      */
     private boolean tickGuidance(ServerLevel level) {
-        boolean manual = piloted && !autoSequence && assist < 2;
+        // Le pilote qui tient la fusée à l'écran (voir pilotManually) suit les anneaux de la trajectoire idéale.
+        boolean free = manualPilot && !autoSequence;
+        boolean manual = free || piloted && !autoSequence && assist < 2;
         // L'ordinateur de bord suit la trajectoire dans le sens du tir. Un pilote, lui, choisit son cap : on ne
         // lui demande que l'inclinaison.
         org.joml.Vector3d course = manual ? attitude.courseAlongNose(targetPitch()) : attitude.course(targetPitch());
         if (!manual) {
             attitude.follow(qteDrift == 0.0 ? course : drifted(course));
+        } else if (free) {
+            attitude.steerToward(steerWanted, agility());
+            course = attitude.courseAlongNose(targetPitch());
         } else {
             // L'aide assistée ramène le nez sur la trajectoire dès que le pilote lâche les commandes.
             attitude.steer(pitchInput, yawInput, rollInput, agility(), assist == 1, course);
@@ -3839,6 +3929,8 @@ public class LaunchTableBlockEntity extends BlockEntity {
         boolean maxQ = inMaxQ();
         tickThrottle(level, maxQ);
         motion.step(nose, coasting ? 0.0 : throttle);
+        org.joml.Vector3d ideal = free ? idealOffset(timer) : null;
+        deviation = ideal == null ? 0.0 : motion.offset().distance(ideal);
         double error = attitude.errorTo(course);
         FlightSimulation flight = FlightProfile.flight(rocketStats());
         // Le vol calculé dure plusieurs minutes : chaque tick en représente une tranche, brève au décollage, de plus
@@ -3848,6 +3940,10 @@ public class LaunchTableBlockEntity extends BlockEntity {
         double thrust = FlightProfile.gForce(rocketStats(), flightProgress()) * RocketStats.G0;
         // Un petit écart ne coûte rien : personne ne tient une fusée au degré près. Au-delà, la part de la poussée
         // qui ne pousse pas dans le bon sens est perdue.
+        if (free && deviation > CORRIDOR && !coasting) {
+            // Hors du couloir : la fusée s'écarte de la route qui mène à l'orbite, et il faudra rattraper cet écart.
+            steerLoss += RocketStats.G0 * 0.25 * Math.min(1.0, (deviation - CORRIDOR) / 40.0) * seconds;
+        }
         double wasted = Math.max(0.0, Math.min(error, 180.0) - FREE_ANGLE);
         if (!coasting) {
             steerLoss += 0.6 * thrust * (1.0 - Math.cos(Math.toRadians(wasted))) * seconds;
@@ -4298,6 +4394,10 @@ public class LaunchTableBlockEntity extends BlockEntity {
                 sendSurveys(player);
             }
         }
+        // Un nouveau vol : sa trajectoire idéale, et l'ordinateur de bord aux commandes jusqu'à ce que le pilote les prenne.
+        idealPath = null;
+        manualPilot = false;
+        deviation = 0.0;
         // La capsule existe dès le décollage, même sans équipage : un vol d'essai la ramène au sol comme les autres.
         CapsuleEntity capsule = capsule(true);
         removeRocketBlocks(level);

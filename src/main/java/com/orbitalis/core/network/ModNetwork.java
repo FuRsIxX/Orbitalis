@@ -34,6 +34,7 @@ public final class ModNetwork {
         registrar.playToClient(LaunchStatusPayload.TYPE, LaunchStatusPayload.STREAM_CODEC);
         registrar.playToClient(BreakupPayload.TYPE, BreakupPayload.STREAM_CODEC);
         registrar.playToClient(FlightHudPayload.TYPE, FlightHudPayload.STREAM_CODEC);
+        registrar.playToClient(FlightPathPayload.TYPE, FlightPathPayload.STREAM_CODEC);
         registrar.playToClient(LaunchPadInfoPayload.TYPE, LaunchPadInfoPayload.STREAM_CODEC);
         registrar.playToClient(SatelliteStatusPayload.TYPE, SatelliteStatusPayload.STREAM_CODEC);
         registrar.playToClient(ObservatoryPayload.TYPE, ObservatoryPayload.STREAM_CODEC);
@@ -126,6 +127,12 @@ public final class ModNetwork {
             if (context.player() instanceof ServerPlayer player && player.getVehicle() instanceof com.orbitalis.phase2.flight.CapsuleEntity capsule
                     && capsule.isPilot(player)) {
                 capsule.setControls(payload.bits());
+            }
+        });
+        registrar.playToServer(SteerPayload.TYPE, SteerPayload.STREAM_CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player && player.getVehicle() instanceof com.orbitalis.phase2.flight.CapsuleEntity capsule
+                    && capsule.isPilot(player)) {
+                capsule.setSteer(payload.manual(), payload.x(), payload.y(), payload.z());
             }
         });
         registrar.playToServer(PadKitPayload.TYPE, PadKitPayload.STREAM_CODEC, (payload, context) -> {

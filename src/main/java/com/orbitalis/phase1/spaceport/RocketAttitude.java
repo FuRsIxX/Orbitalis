@@ -130,6 +130,32 @@ public final class RocketAttitude {
         orientation.normalize();
     }
 
+    /** Pilotage dans le repère du monde : vitesse de rotation du nez, en degrés par tick, et axe autour duquel il tourne. */
+    private double towardRate;
+    private final Vector3d towardAxis = new Vector3d();
+
+    /**
+     * Pilotage à la main, dans le repère du monde : le nez tourne vers {@code push}, une direction prise à l'écran du
+     * pilote (le haut de l'écran, sa droite…), à la vitesse d'une commande tenue. Sans commande, la rotation s'arrête
+     * presque aussitôt et la fusée garde son orientation. Le pilote n'a jamais à savoir dans quel sens est tourné le pas
+     * de tir.
+     */
+    public void steerToward(Vector3d push, double agility) {
+        Vector3d nose = nose();
+        Vector3d side = new Vector3d(push).sub(new Vector3d(nose).mul(push.dot(nose)));
+        double response = Math.clamp(agility, 0.5, 1.2);
+        boolean held = side.lengthSquared() > 1.0E-4;
+        double wanted = held ? MANUAL_RATE * response : 0.0;
+        towardRate += (wanted - towardRate) * (held ? MANUAL_RESPONSE * response : MANUAL_STOP);
+        if (held) {
+            towardAxis.set(nose).cross(side).normalize();
+        }
+        if (towardRate > 1.0E-4 && towardAxis.lengthSquared() > 0.5) {
+            orientation.premul(new org.joml.Quaterniond().rotationAxis(Math.toRadians(towardRate), towardAxis.x, towardAxis.y, towardAxis.z));
+            orientation.normalize();
+        }
+    }
+
     /** Un axe, à la main : la vitesse de rotation rejoint vite celle que demande la commande, et zéro sans commande. */
     private static double manual(double rate, int input, double agility) {
         double response = Math.clamp(agility, 0.5, 1.2);

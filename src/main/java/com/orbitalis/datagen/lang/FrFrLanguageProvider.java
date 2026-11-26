@@ -870,6 +870,11 @@ public class FrFrLanguageProvider extends LanguageProvider {
         add("capsule.orbitalis.node.cancelled", "Manœuvre annulée");
         add("capsule.orbitalis.node.done", "Manœuvre réussie : %s %% du delta-v");
         add("key.orbitalis.map", "Vue carte");
+        add("key.orbitalis.manual", "Piloter à la main");
+        add("pilot.orbitalis.manual.off", "%s : piloter vous-même");
+        add("pilot.orbitalis.manual.on", "Manuel : suivez les anneaux · %s : ordinateur");
+        add("pilot.orbitalis.manual.off_course", "Hors du couloir : rejoignez les anneaux");
+        add("pilot.orbitalis.manual.deviation", "écart %s blocs");
         add("map.orbitalis.ascent", "Montée");
         add("map.orbitalis.orbit", "Orbite basse");
         add("map.orbitalis.moon", "Lune");

@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "まずリンクしたいもの（コンソール、画面、追跡局）を右クリックしてください。",
   "wireless.orbitalis.started.console": "コンソールを選びました。次に発射台（台座、ポート、甲板）か画面を右クリックしてください。",
   "wireless.orbitalis.started.display": "画面を選びました。次に発射台、発射コンソール、追跡局のどれかを右クリックしてください。",
-  "wireless.orbitalis.started.station": "追跡局を選びました。次に画面を右クリックしてください。"
+  "wireless.orbitalis.started.station": "追跡局を選びました。次に画面を右クリックしてください。",
+  "key.orbitalis.manual": "手動で操縦",
+  "pilot.orbitalis.manual.off": "%s：自分で操縦",
+  "pilot.orbitalis.manual.on": "手動：リングを通過 · %s：コンピューター",
+  "pilot.orbitalis.manual.off_course": "コース外：リングに戻ってください",
+  "pilot.orbitalis.manual.deviation": "ずれ %s ブロック"
 }

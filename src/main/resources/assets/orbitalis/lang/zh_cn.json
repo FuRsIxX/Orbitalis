@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "请先右键点击要连接的东西：控制台、屏幕或跟踪站。",
   "wireless.orbitalis.started.console": "已选中控制台：现在右键点击发射台（基座、接口或甲板）或屏幕。",
   "wireless.orbitalis.started.display": "已选中屏幕：现在右键点击发射台、发射控制台或跟踪站。",
-  "wireless.orbitalis.started.station": "已选中跟踪站：现在右键点击屏幕。"
+  "wireless.orbitalis.started.station": "已选中跟踪站：现在右键点击屏幕。",
+  "key.orbitalis.manual": "手动驾驶",
+  "pilot.orbitalis.manual.off": "%s：亲自驾驶",
+  "pilot.orbitalis.manual.on": "手动：穿过圆环 · %s：电脑",
+  "pilot.orbitalis.manual.off_course": "偏离航线：回到圆环",
+  "pilot.orbitalis.manual.deviation": "偏差 %s 格"
 }

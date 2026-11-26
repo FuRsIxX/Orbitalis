@@ -870,6 +870,11 @@ public class EnUsLanguageProvider extends LanguageProvider {
         add("capsule.orbitalis.node.cancelled", "Manoeuvre cancelled");
         add("capsule.orbitalis.node.done", "Manoeuvre complete: %s%% of the delta-v");
         add("key.orbitalis.map", "Map view");
+        add("key.orbitalis.manual", "Fly by hand");
+        add("pilot.orbitalis.manual.off", "%s: fly it yourself");
+        add("pilot.orbitalis.manual.on", "Manual: follow the rings · %s: computer");
+        add("pilot.orbitalis.manual.off_course", "Off course: get back to the rings");
+        add("pilot.orbitalis.manual.deviation", "off by %s blocks");
         add("map.orbitalis.ascent", "Ascent");
         add("map.orbitalis.orbit", "Low orbit");
         add("map.orbitalis.moon", "Moon");

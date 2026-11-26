@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Primero haz clic derecho en lo que quieres enlazar: una consola, una pantalla o una estación de seguimiento.",
   "wireless.orbitalis.started.console": "Consola elegida: ahora haz clic derecho en una plataforma (su mesa, una toma o una losa) o en una pantalla.",
   "wireless.orbitalis.started.display": "Pantalla elegida: ahora haz clic derecho en una plataforma, una consola de lanzamiento o una estación de seguimiento.",
-  "wireless.orbitalis.started.station": "Estación de seguimiento elegida: ahora haz clic derecho en una pantalla."
+  "wireless.orbitalis.started.station": "Estación de seguimiento elegida: ahora haz clic derecho en una pantalla.",
+  "key.orbitalis.manual": "Pilotar a mano",
+  "pilot.orbitalis.manual.off": "%s: pilotar tú mismo",
+  "pilot.orbitalis.manual.on": "Manual: sigue los anillos · %s: ordenador",
+  "pilot.orbitalis.manual.off_course": "Fuera de rumbo: vuelve a los anillos",
+  "pilot.orbitalis.manual.deviation": "desvío de %s bloques"
 }

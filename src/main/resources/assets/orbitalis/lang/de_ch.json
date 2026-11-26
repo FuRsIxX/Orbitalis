@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Rechtsklicke zuerst auf das, was du verbinden willst: ein Pult, einen Bildschirm oder eine Bodenstation.",
   "wireless.orbitalis.started.console": "Pult gewählt: Rechtsklicke jetzt auf eine Startrampe (Starttisch, Anschluss oder Plattform) oder einen Bildschirm.",
   "wireless.orbitalis.started.display": "Bildschirm gewählt: Rechtsklicke jetzt auf eine Startrampe, ein Startpult oder eine Bodenstation.",
-  "wireless.orbitalis.started.station": "Bodenstation gewählt: Rechtsklicke jetzt auf einen Bildschirm."
+  "wireless.orbitalis.started.station": "Bodenstation gewählt: Rechtsklicke jetzt auf einen Bildschirm.",
+  "key.orbitalis.manual": "Von Hand steuern",
+  "pilot.orbitalis.manual.off": "%s: selbst steuern",
+  "pilot.orbitalis.manual.on": "Hand: durch die Ringe · %s: Bordrechner",
+  "pilot.orbitalis.manual.off_course": "Vom Kurs ab: zurück zu den Ringen",
+  "pilot.orbitalis.manual.deviation": "%s Blöcke daneben"
 }

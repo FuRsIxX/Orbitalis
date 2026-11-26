@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Prima fai clic destro su ciò che vuoi collegare: una console, uno schermo o una stazione di tracciamento.",
   "wireless.orbitalis.started.console": "Console scelta: ora fai clic destro su una piattaforma (la tavola, una presa o una lastra) o su uno schermo.",
   "wireless.orbitalis.started.display": "Schermo scelto: ora fai clic destro su una piattaforma, una console di lancio o una stazione di tracciamento.",
-  "wireless.orbitalis.started.station": "Stazione di tracciamento scelta: ora fai clic destro su uno schermo."
+  "wireless.orbitalis.started.station": "Stazione di tracciamento scelta: ora fai clic destro su uno schermo.",
+  "key.orbitalis.manual": "Pilotare a mano",
+  "pilot.orbitalis.manual.off": "%s: pilota tu",
+  "pilot.orbitalis.manual.on": "Manuale: segui gli anelli · %s: computer",
+  "pilot.orbitalis.manual.off_course": "Fuori rotta: torna agli anelli",
+  "pilot.orbitalis.manual.deviation": "scarto di %s blocchi"
 }

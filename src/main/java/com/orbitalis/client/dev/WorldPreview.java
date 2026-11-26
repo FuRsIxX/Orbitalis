@@ -1892,6 +1892,9 @@ public final class WorldPreview {
                 com.orbitalis.Orbitalis.LOGGER.info("APERCU montée : décollage {}, capsule {}, à bord {}", launched, capsule != null, boarded);
             }
         }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 10));
+        // Le pilotage à la main : un pilote d'essai prend la main et suit les anneaux du couloir.
+        SHOTS.add(new Shot("ascent_manual", level -> net.minecraft.client.Minecraft.getInstance().execute(
+                () -> com.orbitalis.client.PilotControls.testPilot(true)), Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 4));
         for (int frame = 0; frame < 92; frame++) {
             // Les images « ascent_ » sont espacées de 34 ticks ; les « ascentfine_ », de 6 : pour voir le passage de près.
             SHOTS.add(new Shot((frame < 52 ? "ascent_%02d" : "ascentfine_%02d").formatted(frame < 52 ? frame : frame - 52), level -> {

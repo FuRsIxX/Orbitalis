@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Najpierw kliknij prawym przyciskiem to, co chcesz połączyć: konsolę, ekran lub stację śledzącą.",
   "wireless.orbitalis.started.console": "Wybrano konsolę: kliknij teraz prawym przyciskiem platformę (stół, port lub płytę) albo ekran.",
   "wireless.orbitalis.started.display": "Wybrano ekran: kliknij teraz prawym przyciskiem platformę, konsolę startową lub stację śledzącą.",
-  "wireless.orbitalis.started.station": "Wybrano stację śledzącą: kliknij teraz prawym przyciskiem ekran."
+  "wireless.orbitalis.started.station": "Wybrano stację śledzącą: kliknij teraz prawym przyciskiem ekran.",
+  "key.orbitalis.manual": "Steruj ręcznie",
+  "pilot.orbitalis.manual.off": "%s: steruj sam",
+  "pilot.orbitalis.manual.on": "Ręcznie: leć przez pierścienie · %s: komputer",
+  "pilot.orbitalis.manual.off_course": "Poza kursem: wróć do pierścieni",
+  "pilot.orbitalis.manual.deviation": "odchylenie %s bloków"
 }

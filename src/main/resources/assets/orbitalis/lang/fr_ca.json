@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Faites d'abord un clic droit sur ce que vous voulez relier : un pupitre, un écran ou une station de poursuite.",
   "wireless.orbitalis.started.console": "Pupitre choisi : faites maintenant un clic droit sur un pas de tir (sa table, un port ou une dalle) ou sur un écran.",
   "wireless.orbitalis.started.display": "Écran choisi : faites maintenant un clic droit sur un pas de tir, un pupitre de lancement ou une station de poursuite.",
-  "wireless.orbitalis.started.station": "Station de poursuite choisie : faites maintenant un clic droit sur un écran."
+  "wireless.orbitalis.started.station": "Station de poursuite choisie : faites maintenant un clic droit sur un écran.",
+  "key.orbitalis.manual": "Piloter à la main",
+  "pilot.orbitalis.manual.off": "%s : piloter vous-même",
+  "pilot.orbitalis.manual.on": "Manuel : suivez les anneaux · %s : ordinateur",
+  "pilot.orbitalis.manual.off_course": "Hors du couloir : rejoignez les anneaux",
+  "pilot.orbitalis.manual.deviation": "écart %s blocs"
 }

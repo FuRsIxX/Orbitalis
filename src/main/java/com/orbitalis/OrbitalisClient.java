@@ -202,6 +202,8 @@ public class OrbitalisClient {
                 new com.orbitalis.client.screen.AtlasScreen(null, payload.source(), payload.source(), true)));
         event.register(com.orbitalis.core.network.AtlasSitesPayload.TYPE,
                 (payload, context) -> com.orbitalis.client.screen.AtlasScreen.acceptSites(payload));
+        event.register(com.orbitalis.core.network.FlightPathPayload.TYPE,
+                (payload, context) -> com.orbitalis.client.FlightCorridor.accept(payload));
         event.register(com.orbitalis.core.network.SurveyPayload.TYPE,
                 (payload, context) -> {
                     com.orbitalis.client.render.IsoMap.acceptSurvey(payload.table(), payload.lod(), payload.cells());

@@ -77,6 +77,14 @@ public final class PilotControls {
     public static final KeyMapping CHUTE = key("chute", UNBOUND);
     /** La vue carte : elle ne pilote rien, elle s'ouvre et se ferme sur l'écran du pilote. */
     public static final KeyMapping MAP = key("map", GLFW.GLFW_KEY_M);
+    /** Prendre la fusée en main pendant la montée, ou la rendre à l'ordinateur de bord (voir FlightCorridor). */
+    public static final KeyMapping MANUAL = key("manual", GLFW.GLFW_KEY_G);
+    /** Vrai si le pilote tient lui-même la fusée en montée. */
+    private static boolean manual;
+    /** Dernière commande de pilotage envoyée, et ticks depuis. */
+    private static final Vector3f STEER_SENT = new Vector3f();
+    private static boolean manualSent;
+    private static int steerAge;
 
     /** Chaque touche, et la commande qu'elle tient. */
     private static final List<KeyMapping> KEYS = List.of(PITCH_DOWN, PITCH_UP, YAW_LEFT, YAW_RIGHT, ROLL_LEFT, ROLL_RIGHT, STEP, LAUNCH, RETURN, MOON, CHUTE);
@@ -131,6 +139,7 @@ public final class PilotControls {
         event.registerCategory(CATEGORY);
         KEYS.forEach(event::register);
         event.register(MAP);
+        event.register(MANUAL);
     }
 
     /**
@@ -171,6 +180,57 @@ public final class PilotControls {
         }
     }
 
+    /** Vrai si le pilote tient lui-même la fusée en montée. */
+    public static boolean manual() {
+        return manual;
+    }
+
+    /** Pour l'outil de capture : un pilote d'essai prend la main, et pousse le nez vers le couloir de vol. */
+    private static boolean testPilot;
+
+    public static void testPilot(boolean on) {
+        testPilot = on;
+        manual = on;
+    }
+
+    /**
+     * Le pilotage à la main, pendant la montée : la touche de pilotage prend la fusée en main ou la rend à l'ordinateur ;
+     * en main, les touches de direction poussent le nez de la fusée vers le haut, le bas, la gauche ou la droite de
+     * l'écran. La direction voulue part au serveur, dans le monde : il n'y a pas d'axes de la fusée à connaître.
+     */
+    private static void steer(Minecraft minecraft, CapsuleEntity capsule) {
+        boolean flying = capsule.isFollowingRocket();
+        while (MANUAL.consumeClick()) {
+            if (flying) {
+                manual = !manual;
+            }
+        }
+        if (!flying) {
+            return;
+        }
+        Vector3f push = new Vector3f();
+        if (manual && minecraft.gui.screen() == null) {
+            float right = (held(YAW_RIGHT) ? 1.0F : 0.0F) - (held(YAW_LEFT) ? 1.0F : 0.0F);
+            float up = (held(PITCH_DOWN) ? 1.0F : 0.0F) - (held(PITCH_UP) ? 1.0F : 0.0F);
+            net.minecraft.client.Camera camera = minecraft.gameRenderer.mainCamera();
+            push.set(camera.upVector()).mul(up).sub(new Vector3f(camera.leftVector()).mul(right));
+            net.minecraft.world.phys.Vec3 ahead = testPilot ? FlightCorridor.lookAhead() : null;
+            if (ahead != null) {
+                net.minecraft.world.phys.Vec3 toward = ahead.subtract(capsule.position());
+                push.set((float) toward.x, (float) toward.y, (float) toward.z);
+            }
+            if (push.lengthSquared() > 1.0E-6F) {
+                push.normalize();
+            }
+        }
+        if (manual != manualSent || !push.equals(STEER_SENT, 1.0E-3F) || ++steerAge >= 5) {
+            ClientPacketDistributor.sendToServer(new com.orbitalis.core.network.SteerPayload(manual, push.x, push.y, push.z));
+            manualSent = manual;
+            STEER_SENT.set(push);
+            steerAge = 0;
+        }
+    }
+
     @SubscribeEvent
     static void afterTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -179,6 +239,7 @@ public final class PilotControls {
             sinceSent = 0;
             return;
         }
+        steer(minecraft, cabin());
         int bits = 0;
         // Un écran ouvert (la séquence, le tchat, la pause) prend le clavier : le pilote ne tient alors plus rien.
         if (minecraft.gui.screen() == null) {

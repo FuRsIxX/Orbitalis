@@ -204,6 +204,7 @@ public final class CockpitHud {
         }
         drawDecision(graphics, font, width, height, data, stats, progress, auto);
         drawQte(graphics, font, width, height, data);
+        FlightCorridor.drawHud(graphics, font, width, capsule);
         drawTelemetry(graphics, font, width, height, data, stats, progress);
 
         String clockText = String.format(Locale.ROOT, "T+%02d:%02d", data.seconds() / 60, data.seconds() % 60);

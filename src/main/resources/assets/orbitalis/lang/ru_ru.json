@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Сначала нажмите правой кнопкой на то, что хотите связать: пульт, экран или станцию слежения.",
   "wireless.orbitalis.started.console": "Пульт выбран: теперь нажмите правой кнопкой на площадку (стол, порт или плиту) или на экран.",
   "wireless.orbitalis.started.display": "Экран выбран: теперь нажмите правой кнопкой на площадку, пульт запуска или станцию слежения.",
-  "wireless.orbitalis.started.station": "Станция слежения выбрана: теперь нажмите правой кнопкой на экран."
+  "wireless.orbitalis.started.station": "Станция слежения выбрана: теперь нажмите правой кнопкой на экран.",
+  "key.orbitalis.manual": "Ручное управление",
+  "pilot.orbitalis.manual.off": "%s: управлять самому",
+  "pilot.orbitalis.manual.on": "Вручную: летите сквозь кольца · %s: компьютер",
+  "pilot.orbitalis.manual.off_course": "Сход с курса: вернитесь к кольцам",
+  "pilot.orbitalis.manual.deviation": "отклонение %s бл."
 }

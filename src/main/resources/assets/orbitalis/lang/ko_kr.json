@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "먼저 연결할 것(콘솔, 화면, 추적소)을 우클릭하세요.",
   "wireless.orbitalis.started.console": "콘솔을 골랐습니다. 이제 발사대(받침대, 포트, 데크)나 화면을 우클릭하세요.",
   "wireless.orbitalis.started.display": "화면을 골랐습니다. 이제 발사대, 발사 콘솔, 추적소 중 하나를 우클릭하세요.",
-  "wireless.orbitalis.started.station": "추적소를 골랐습니다. 이제 화면을 우클릭하세요."
+  "wireless.orbitalis.started.station": "추적소를 골랐습니다. 이제 화면을 우클릭하세요.",
+  "key.orbitalis.manual": "수동 조종",
+  "pilot.orbitalis.manual.off": "%s: 직접 조종",
+  "pilot.orbitalis.manual.on": "수동: 고리를 따라가세요 · %s: 컴퓨터",
+  "pilot.orbitalis.manual.off_course": "경로 이탈: 고리로 돌아가세요",
+  "pilot.orbitalis.manual.deviation": "편차 %s 블록"
 }

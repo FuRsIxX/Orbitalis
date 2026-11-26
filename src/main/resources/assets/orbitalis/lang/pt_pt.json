@@ -2514,5 +2514,10 @@
   "wireless.orbitalis.source_first": "Primeiro clique com o botão direito no que quer ligar: um console, uma tela ou uma estação de rastreio.",
   "wireless.orbitalis.started.console": "Console escolhido: agora clique com o botão direito numa plataforma (mesa, porta ou laje) ou numa tela.",
   "wireless.orbitalis.started.display": "Tela escolhida: agora clique com o botão direito numa plataforma, num console de lançamento ou numa estação de rastreio.",
-  "wireless.orbitalis.started.station": "Estação de rastreio escolhida: agora clique com o botão direito numa tela."
+  "wireless.orbitalis.started.station": "Estação de rastreio escolhida: agora clique com o botão direito numa tela.",
+  "key.orbitalis.manual": "Pilotar à mão",
+  "pilot.orbitalis.manual.off": "%s: pilotar à mão",
+  "pilot.orbitalis.manual.on": "Manual: siga os anéis · %s: computador",
+  "pilot.orbitalis.manual.off_course": "Fora da rota: volte aos anéis",
+  "pilot.orbitalis.manual.deviation": "desvio de %s blocos"
 }
