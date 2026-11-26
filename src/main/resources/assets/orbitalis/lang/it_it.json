@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: pilota tu",
   "pilot.orbitalis.manual.on": "Manuale: segui gli anelli · %s: computer",
   "pilot.orbitalis.manual.off_course": "Fuori rotta: torna agli anelli",
-  "pilot.orbitalis.manual.deviation": "scarto di %s blocchi"
+  "pilot.orbitalis.manual.deviation": "scarto di %s blocchi",
+  "pilot.orbitalis.dock.off": "%s: aggancia tu",
+  "pilot.orbitalis.dock.on": "Aggancio a mano · %s: computer",
+  "pilot.orbitalis.dock.status": "%s blocchi · %s blocchi/s · scarto %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Troppo veloce: i fermi non hanno preso"
 }

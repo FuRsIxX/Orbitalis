@@ -2186,6 +2186,35 @@ public final class WorldPreview {
             }
         }, 9.5, 3.0, -4.0, 110.0F, 8.0F, 70));
         SHOTS.add(new Shot("orbit_docked", null, 7.5, 1.5, -6.5, 125.0F, 8.0F, 260));
+        // L'amarrage à la main (v2) : le joueur dans une capsule, à 60 blocs du sas, puis un pilote d'essai qui amarre.
+        SHOTS.add(new Shot("orbit_dock_board", level -> {
+            ServerLevel orbit = level.getServer().getLevel(SpaceRules.ORBIT);
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+            if (orbit != null && player != null) {
+                for (CapsuleEntity old : orbit.getEntitiesOfClass(CapsuleEntity.class, new net.minecraft.world.phys.AABB(origin.offset(0, 0, -12)).inflate(80.0))) {
+                    old.discard();
+                }
+                run(level, "gamemode creative @a");
+                CapsuleEntity capsule = new CapsuleEntity(ModEntities.CAPSULE.get(), orbit);
+                capsule.setPos(origin.getX() + 0.5, origin.getY(), origin.getZ() + 50.0);
+                orbit.addFreshEntity(capsule);
+                capsule.startApproach(origin.offset(0, 0, -12), 60.0);
+                player.teleportTo(orbit, capsule.getX(), capsule.getY(), capsule.getZ() + 6.0, java.util.Set.of(), 180.0F, 10.0F, true);
+                com.orbitalis.Orbitalis.LOGGER.info("APERCU amarrage : à bord {}", player.startRiding(capsule, true, false));
+            }
+        }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 20));
+        SHOTS.add(new Shot("orbit_dock_manual", level -> net.minecraft.client.Minecraft.getInstance().execute(
+                () -> com.orbitalis.client.PilotControls.testPilot(true)), Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 4));
+        for (int frame = 0; frame < 40; frame++) {
+            SHOTS.add(new Shot("orbit_dockf_%02d".formatted(frame), level -> {
+                ServerLevel orbit = level.getServer().getLevel(SpaceRules.ORBIT);
+                ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+                if (player != null && player.getVehicle() instanceof CapsuleEntity capsule) {
+                    com.orbitalis.Orbitalis.LOGGER.info("APERCU amarrage : {} {} {}, amarrée {}", Math.round(capsule.getX() * 10) / 10.0,
+                            Math.round(capsule.getY() * 10) / 10.0, Math.round(capsule.getZ() * 10) / 10.0, capsule.isDocked());
+                }
+            }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 16));
+        }
         SHOTS.add(new Shot("orbit_undocking", level -> {
             ServerLevel orbit = level.getServer().getLevel(SpaceRules.ORBIT);
             if (orbit != null) {

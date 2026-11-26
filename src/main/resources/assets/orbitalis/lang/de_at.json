@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: selbst steuern",
   "pilot.orbitalis.manual.on": "Hand: durch die Ringe · %s: Bordrechner",
   "pilot.orbitalis.manual.off_course": "Vom Kurs ab: zurück zu den Ringen",
-  "pilot.orbitalis.manual.deviation": "%s Blöcke daneben"
+  "pilot.orbitalis.manual.deviation": "%s Blöcke daneben",
+  "pilot.orbitalis.dock.off": "%s: selbst andocken",
+  "pilot.orbitalis.dock.on": "Andocken von Hand · %s: Bordrechner",
+  "pilot.orbitalis.dock.status": "%s Blöcke · %s Blöcke/s · Versatz %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Zu schnell: die Verriegelung hat nicht gegriffen"
 }

@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s：自分で操縦",
   "pilot.orbitalis.manual.on": "手動：リングを通過 · %s：コンピューター",
   "pilot.orbitalis.manual.off_course": "コース外：リングに戻ってください",
-  "pilot.orbitalis.manual.deviation": "ずれ %s ブロック"
+  "pilot.orbitalis.manual.deviation": "ずれ %s ブロック",
+  "pilot.orbitalis.dock.off": "%s：自分でドッキング",
+  "pilot.orbitalis.dock.on": "手動ドッキング · %s：コンピューター",
+  "pilot.orbitalis.dock.status": "%s ブロック · %s ブロック/秒 · ずれ %s",
+  "capsule.orbitalis.hud.dock_too_fast": "速すぎます：ラッチがかかりませんでした"
 }

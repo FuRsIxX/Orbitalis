@@ -875,6 +875,10 @@ public class FrFrLanguageProvider extends LanguageProvider {
         add("pilot.orbitalis.manual.on", "Manuel : suivez les anneaux · %s : ordinateur");
         add("pilot.orbitalis.manual.off_course", "Hors du couloir : rejoignez les anneaux");
         add("pilot.orbitalis.manual.deviation", "écart %s blocs");
+        add("pilot.orbitalis.dock.off", "%s : amarrer vous-même");
+        add("pilot.orbitalis.dock.on", "Amarrage à la main · %s : ordinateur");
+        add("pilot.orbitalis.dock.status", "%s blocs · %s blocs/s · décalage %s");
+        add("capsule.orbitalis.hud.dock_too_fast", "Trop vite : les verrous n'ont pas pris");
         add("map.orbitalis.ascent", "Montée");
         add("map.orbitalis.orbit", "Orbite basse");
         add("map.orbitalis.moon", "Lune");

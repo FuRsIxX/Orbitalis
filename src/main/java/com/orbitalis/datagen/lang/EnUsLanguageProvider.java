@@ -875,6 +875,10 @@ public class EnUsLanguageProvider extends LanguageProvider {
         add("pilot.orbitalis.manual.on", "Manual: follow the rings · %s: computer");
         add("pilot.orbitalis.manual.off_course", "Off course: get back to the rings");
         add("pilot.orbitalis.manual.deviation", "off by %s blocks");
+        add("pilot.orbitalis.dock.off", "%s: dock it yourself");
+        add("pilot.orbitalis.dock.on", "Docking by hand · %s: computer");
+        add("pilot.orbitalis.dock.status", "%s blocks · %s blocks/s · offset %s");
+        add("capsule.orbitalis.hud.dock_too_fast", "Too fast: the latches did not catch");
         add("map.orbitalis.ascent", "Ascent");
         add("map.orbitalis.orbit", "Low orbit");
         add("map.orbitalis.moon", "Moon");

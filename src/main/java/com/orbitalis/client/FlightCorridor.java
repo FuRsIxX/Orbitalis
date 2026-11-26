@@ -173,7 +173,7 @@ public final class FlightCorridor {
      * Un anneau : seize segments épais, en gros pixels, dans le plan perpendiculaire à la trajectoire, et quatre crans
      * qui marquent son centre.
      */
-    private static void ring(BufferBuilder builder, Vec3 centre, Vec3 along, float radius, float thickness, int argb) {
+    static void ring(BufferBuilder builder, Vec3 centre, Vec3 along, float radius, float thickness, int argb) {
         Vector3f t = new Vector3f((float) along.x, (float) along.y, (float) along.z);
         Vector3f u = new Vector3f(t).cross(Math.abs(t.y) < 0.9F ? new Vector3f(0.0F, 1.0F, 0.0F) : new Vector3f(1.0F, 0.0F, 0.0F)).normalize();
         Vector3f v = new Vector3f(t).cross(u).normalize();
@@ -204,7 +204,7 @@ public final class FlightCorridor {
         }
     }
 
-    private static void draw(Minecraft minecraft, BufferBuilder builder, Matrix4f view) {
+    static void draw(Minecraft minecraft, BufferBuilder builder, Matrix4f view) {
         try (MeshData data = builder.build()) {
             if (data == null) {
                 return;

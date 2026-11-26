@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: steruj sam",
   "pilot.orbitalis.manual.on": "Ręcznie: leć przez pierścienie · %s: komputer",
   "pilot.orbitalis.manual.off_course": "Poza kursem: wróć do pierścieni",
-  "pilot.orbitalis.manual.deviation": "odchylenie %s bloków"
+  "pilot.orbitalis.manual.deviation": "odchylenie %s bloków",
+  "pilot.orbitalis.dock.off": "%s: dokuj sam",
+  "pilot.orbitalis.dock.on": "Dokowanie ręczne · %s: komputer",
+  "pilot.orbitalis.dock.status": "%s bl. · %s bl./s · przesunięcie %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Za szybko: zaczepy nie chwyciły"
 }

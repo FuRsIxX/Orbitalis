@@ -194,22 +194,58 @@ public final class PilotControls {
     }
 
     /**
+     * Le pilote d'essai, à l'amarrage : il vise d'abord un point de l'axe, devant le sas, puis le sas lui-même, et règle
+     * sa vitesse (rapide de loin, très lente au contact) en poussant dans le sens de l'écart à celle qu'il veut.
+     */
+    private static Vector3f testDocking(CapsuleEntity capsule) {
+        net.minecraft.world.phys.Vec3 dock = DockingGuide.dockPoint(capsule);
+        if (dock == null) {
+            return new Vector3f();
+        }
+        net.minecraft.world.phys.Vec3 at = capsule.position();
+        double lateral = Math.hypot(at.x - dock.x, at.y - dock.y);
+        net.minecraft.world.phys.Vec3 target = lateral > 0.2 ? new net.minecraft.world.phys.Vec3(dock.x, dock.y, Math.max(at.z, dock.z + 6.0)) : dock;
+        net.minecraft.world.phys.Vec3 gap = target.subtract(at);
+        double distance = gap.length();
+        net.minecraft.world.phys.Vec3 wanted = distance < 1.0E-3 ? net.minecraft.world.phys.Vec3.ZERO
+                : gap.scale(Math.min(0.8, Math.max(0.04, distance * 0.03)) / distance);
+        net.minecraft.world.phys.Vec3 velocity = at.subtract(capsule.xo, capsule.yo, capsule.zo);
+        net.minecraft.world.phys.Vec3 change = wanted.subtract(velocity);
+        return change.length() < 0.01 ? new Vector3f() : new Vector3f((float) change.x, (float) change.y, (float) change.z);
+    }
+
+    /**
      * Le pilotage à la main, pendant la montée : la touche de pilotage prend la fusée en main ou la rend à l'ordinateur ;
      * en main, les touches de direction poussent le nez de la fusée vers le haut, le bas, la gauche ou la droite de
      * l'écran. La direction voulue part au serveur, dans le monde : il n'y a pas d'axes de la fusée à connaître.
      */
     private static void steer(Minecraft minecraft, CapsuleEntity capsule) {
         boolean flying = capsule.isFollowingRocket();
+        // En approche d'une station, la même touche prend la main pour l'amarrage (voir DockingGuide).
+        boolean docking = capsule.approaching() != null;
         while (MANUAL.consumeClick()) {
-            if (flying) {
+            if (flying || docking) {
                 manual = !manual;
             }
         }
-        if (!flying) {
+        if (!flying && !docking) {
             return;
         }
         Vector3f push = new Vector3f();
-        if (manual && minecraft.gui.screen() == null) {
+        if (docking && manual && minecraft.gui.screen() == null) {
+            // Les propulseurs de manœuvre : en avant, en arrière, sur les côtés (vers où regarde le pilote), en haut, en bas.
+            net.minecraft.client.Camera camera = minecraft.gameRenderer.mainCamera();
+            float forward = (held(PITCH_DOWN) ? 1.0F : 0.0F) - (held(PITCH_UP) ? 1.0F : 0.0F);
+            float right = (held(YAW_RIGHT) ? 1.0F : 0.0F) - (held(YAW_LEFT) ? 1.0F : 0.0F);
+            float up = (held(ROLL_RIGHT) ? 1.0F : 0.0F) - (held(ROLL_LEFT) ? 1.0F : 0.0F);
+            push.set(camera.forwardVector()).mul(forward).sub(new Vector3f(camera.leftVector()).mul(right)).add(new Vector3f(camera.upVector()).mul(up));
+            if (testPilot) {
+                push.set(testDocking(capsule));
+            }
+            if (push.lengthSquared() > 1.0E-6F) {
+                push.normalize();
+            }
+        } else if (manual && minecraft.gui.screen() == null) {
             float right = (held(YAW_RIGHT) ? 1.0F : 0.0F) - (held(YAW_LEFT) ? 1.0F : 0.0F);
             float up = (held(PITCH_DOWN) ? 1.0F : 0.0F) - (held(PITCH_UP) ? 1.0F : 0.0F);
             net.minecraft.client.Camera camera = minecraft.gameRenderer.mainCamera();

@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: pilote você mesmo",
   "pilot.orbitalis.manual.on": "Manual: siga os anéis · %s: computador",
   "pilot.orbitalis.manual.off_course": "Fora da rota: volte aos anéis",
-  "pilot.orbitalis.manual.deviation": "desvio de %s blocos"
+  "pilot.orbitalis.manual.deviation": "desvio de %s blocos",
+  "pilot.orbitalis.dock.off": "%s: acople você mesmo",
+  "pilot.orbitalis.dock.on": "Acoplamento manual · %s: computador",
+  "pilot.orbitalis.dock.status": "%s blocos · %s blocos/s · desvio %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Rápido demais: as travas não prenderam"
 }

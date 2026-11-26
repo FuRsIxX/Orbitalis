@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s：亲自驾驶",
   "pilot.orbitalis.manual.on": "手动：穿过圆环 · %s：电脑",
   "pilot.orbitalis.manual.off_course": "偏离航线：回到圆环",
-  "pilot.orbitalis.manual.deviation": "偏差 %s 格"
+  "pilot.orbitalis.manual.deviation": "偏差 %s 格",
+  "pilot.orbitalis.dock.off": "%s：亲自对接",
+  "pilot.orbitalis.dock.on": "手动对接 · %s：电脑",
+  "pilot.orbitalis.dock.status": "%s 格 · %s 格/秒 · 偏移 %s",
+  "capsule.orbitalis.hud.dock_too_fast": "太快了：锁扣没有扣上"
 }

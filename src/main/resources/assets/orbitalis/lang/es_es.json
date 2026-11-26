@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: pilotar tú mismo",
   "pilot.orbitalis.manual.on": "Manual: sigue los anillos · %s: ordenador",
   "pilot.orbitalis.manual.off_course": "Fuera de rumbo: vuelve a los anillos",
-  "pilot.orbitalis.manual.deviation": "desvío de %s bloques"
+  "pilot.orbitalis.manual.deviation": "desvío de %s bloques",
+  "pilot.orbitalis.dock.off": "%s: acoplar tú mismo",
+  "pilot.orbitalis.dock.on": "Acoplamiento a mano · %s: ordenador",
+  "pilot.orbitalis.dock.status": "%s bloques · %s bloques/s · desvío %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Demasiado rápido: los cierres no engancharon"
 }

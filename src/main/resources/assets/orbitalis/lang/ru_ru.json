@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: управлять самому",
   "pilot.orbitalis.manual.on": "Вручную: летите сквозь кольца · %s: компьютер",
   "pilot.orbitalis.manual.off_course": "Сход с курса: вернитесь к кольцам",
-  "pilot.orbitalis.manual.deviation": "отклонение %s бл."
+  "pilot.orbitalis.manual.deviation": "отклонение %s бл.",
+  "pilot.orbitalis.dock.off": "%s: стыковаться самому",
+  "pilot.orbitalis.dock.on": "Ручная стыковка · %s: компьютер",
+  "pilot.orbitalis.dock.status": "%s бл. · %s бл./с · смещение %s",
+  "capsule.orbitalis.hud.dock_too_fast": "Слишком быстро: замки не сработали"
 }

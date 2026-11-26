@@ -275,6 +275,20 @@ public class CapsuleEntity extends Entity {
      * plus vite qu'elle ne s'élève dans le monde ; le ciel d'en haut s'y règle (voir {@code SpaceTransition}).
      */
     private static final EntityDataAccessor<Float> FLIGHT_KM = SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.FLOAT);
+    /** La station que rejoint la capsule, tant qu'elle n'y est pas amarrée : les clients y dessinent la cible du sas. */
+    private static final EntityDataAccessor<Optional<BlockPos>> APPROACHING =
+            SynchedEntityData.defineId(CapsuleEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
+
+    /**
+     * L'amarrage à la main : la poussée des propulseurs de manœuvre (en blocs par tick, par tick), la vitesse la plus
+     * grande qu'ils donnent, et ce que tolère le sas au contact (vitesse, distance au point d'amarrage).
+     */
+    public static final double RCS_ACCEL = 0.006;
+    public static final double RCS_MAX = 1.2;
+    public static final double CONTACT_SPEED = 0.12;
+    public static final double CAPTURE_DISTANCE = 0.45;
+    /** Vitesse de la capsule pendant l'amarrage à la main, en blocs par tick : rien ne la freine, sinon ses propulseurs. */
+    private Vec3 dockVelocity = Vec3.ZERO;
 
     /**
      * Hauteur, dans le monde, où une capsule en route vers l'orbite passe dans l'espace. Le ciel y est déjà celui de
@@ -357,6 +371,7 @@ public class CapsuleEntity extends Entity {
         builder.define(MANUAL_CHUTE, false);
         builder.define(DOCKED, false);
         builder.define(FLIGHT_KM, 0.0F);
+        builder.define(APPROACHING, Optional.empty());
     }
 
     // ------------------------------------------------------------------
@@ -969,6 +984,7 @@ public class CapsuleEntity extends Entity {
             return;
         }
         entityData.set(DOCKED, docked);
+        entityData.set(APPROACHING, getPhase() == Phase.ORBIT && station != null && !docked && departing <= 0 ? Optional.of(station) : Optional.empty());
         // Séparée de sa fusée, la cabine garde l'orientation qu'elle avait, puis se redresse peu à peu : jamais d'un
         // coup. Tant que la tour de sauvetage pousse, elle ne se redresse pas du tout.
         org.joml.Quaternionf held = new org.joml.Quaternionf(entityData.get(ATTITUDE));
@@ -1519,7 +1535,13 @@ public class CapsuleEntity extends Entity {
             return;
         }
         if (station != null && !docked) {
-            tickApproach();
+            // Le pilote qui a pris la main (touche de pilotage manuel) amarre lui-même ; sinon, l'ordinateur s'en charge.
+            if (aboard && manualPilot && ++steerAge < 40) {
+                tickManualApproach();
+            } else {
+                dockVelocity = Vec3.ZERO;
+                tickApproach();
+            }
             return;
         }
         if (!aboard) {
@@ -1772,6 +1794,51 @@ public class CapsuleEntity extends Entity {
     /** Altitude du vol calculé pendant la montée, en km ; 0 hors de la montée. */
     public float flightKm() {
         return getPhase() == Phase.ASCENT ? entityData.get(FLIGHT_KM) : 0.0F;
+    }
+
+    /**
+     * L'amarrage à la main. Les propulseurs de manœuvre poussent la capsule dans la direction que tient le pilote (vers
+     * l'avant de sa vue, sur les côtés, en haut ou en bas) ; rien ne la freine d'autre, comme dans le vide : il faut
+     * pousser dans l'autre sens pour s'arrêter. Le sas l'accroche si elle le touche lentement, bien dans l'axe ; trop
+     * vite, elle rebondit.
+     */
+    private void tickManualApproach() {
+        Vec3 dock = StationManager.capsulePositionAt(station);
+        if (steerPush.lengthSquared() > 1.0E-6) {
+            dockVelocity = dockVelocity.add(steerPush.x * RCS_ACCEL, steerPush.y * RCS_ACCEL, steerPush.z * RCS_ACCEL);
+        }
+        if (dockVelocity.length() > RCS_MAX) {
+            dockVelocity = dockVelocity.normalize().scale(RCS_MAX);
+        }
+        Vec3 before = position();
+        move(MoverType.SELF, dockVelocity);
+        Vec3 moved = position().subtract(before);
+        // Contre la coque, la vitesse se perd dans le sens où la capsule a été arrêtée.
+        dockVelocity = new Vec3(Math.abs(moved.x - dockVelocity.x) > 1.0E-4 ? 0.0 : dockVelocity.x,
+                Math.abs(moved.y - dockVelocity.y) > 1.0E-4 ? 0.0 : dockVelocity.y, Math.abs(moved.z - dockVelocity.z) > 1.0E-4 ? 0.0 : dockVelocity.z);
+        double gap = position().distanceTo(dock);
+        double speed = dockVelocity.length();
+        if (gap < CAPTURE_DISTANCE) {
+            if (speed <= CONTACT_SPEED) {
+                setPos(dock);
+                dockVelocity = Vec3.ZERO;
+                docked = true;
+                if (getFirstPassenger() instanceof ServerPlayer player) {
+                    player.sendSystemMessage(Component.translatable("capsule.orbitalis.docked").withStyle(ChatFormatting.GREEN));
+                }
+                level().playSound(null, blockPosition(), com.orbitalis.core.registry.ModSounds.DOCKING.get(), net.minecraft.sounds.SoundSource.BLOCKS, 2.0F, 1.0F);
+            } else {
+                // Trop vite : les verrous ne prennent pas, la capsule rebondit sur le sas.
+                dockVelocity = dockVelocity.scale(-0.4);
+                tell(Component.translatable("capsule.orbitalis.hud.dock_too_fast").withStyle(ChatFormatting.RED));
+                level().playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.ANVIL_LAND, net.minecraft.sounds.SoundSource.BLOCKS, 0.6F, 1.6F);
+            }
+        }
+    }
+
+    /** Côté client : la station que rejoint la capsule, tant qu'elle n'y est pas amarrée ; sinon {@code null}. */
+    public BlockPos approaching() {
+        return entityData.get(APPROACHING).orElse(null);
     }
 
     /** Vrai si la capsule est amarrée à une station. */

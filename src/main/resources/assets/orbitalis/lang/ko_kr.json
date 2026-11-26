@@ -2519,5 +2519,9 @@
   "pilot.orbitalis.manual.off": "%s: 직접 조종",
   "pilot.orbitalis.manual.on": "수동: 고리를 따라가세요 · %s: 컴퓨터",
   "pilot.orbitalis.manual.off_course": "경로 이탈: 고리로 돌아가세요",
-  "pilot.orbitalis.manual.deviation": "편차 %s 블록"
+  "pilot.orbitalis.manual.deviation": "편차 %s 블록",
+  "pilot.orbitalis.dock.off": "%s: 직접 도킹",
+  "pilot.orbitalis.dock.on": "수동 도킹 · %s: 컴퓨터",
+  "pilot.orbitalis.dock.status": "%s 블록 · %s 블록/초 · 편차 %s",
+  "capsule.orbitalis.hud.dock_too_fast": "너무 빠릅니다: 잠금장치가 걸리지 않았습니다"
 }
