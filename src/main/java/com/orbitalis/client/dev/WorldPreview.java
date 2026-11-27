@@ -2834,6 +2834,8 @@ public final class WorldPreview {
             }
         }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 2));
         // L'atelier : les machines en marche, posées en -24 -60 10.
+        // Le pas de tir habité, prêt à partir (v2).
+        SHOTS.add(new Shot("tm_crewed_pad", null, -44.0, -48.0, 62.0, 140.0F, 12.0F, 80));
         SHOTS.add(new Shot("tm_machines", null, -22.0, -58.2, 14.8, 180.0F, 24.0F, 80));
         // Les fusées du catalogue : en blocs au premier rang, assemblées au second.
         SHOTS.add(new Shot("tm_rockets", null, -14.0, -38.0, 22.0, -50.0F, 22.0F, 120));

@@ -79,6 +79,9 @@ public final class TestMap {
     private static final int ROCKET_ROWS = 16;
     /** Où est bâti le pas de tir d'essai (sa table), à l'ouest des fusées. */
     private static final int TEST_PAD_X = -20;
+    /** Le pas de tir habité, prêt à partir : sa table. */
+    private static final int CREWED_PAD_X = -62;
+    private static final int CREWED_PAD_Z = 40;
     private static final int TEST_PAD_Z = 40;
     /** Où est bâtie la station en orbite. */
     private static final BlockPos STATION = new BlockPos(0, 100, 0);
@@ -121,6 +124,8 @@ public final class TestMap {
                 + " -45 20"});
         testPad(level, TEST_PAD_X, TEST_PAD_Z);
         destinations.add(new String[] {"testmap.orbitalis.zone.test_pad", "tp @s " + TEST_PAD_X + " " + Y + " " + (TEST_PAD_Z + 12) + " 180 10"});
+        crewedPad(level, CREWED_PAD_X, CREWED_PAD_Z);
+        destinations.add(new String[] {"testmap.orbitalis.zone.crewed_pad", "tp @s " + CREWED_PAD_X + " " + Y + " " + (CREWED_PAD_Z + 11) + " 180 10"});
         int[] sites = facilities(server, level, destinations);
         station(server);
         destinations.add(new String[] {"testmap.orbitalis.zone.station", "execute in orbitalis:orbit run tp @s " + STATION.getX() + " "
@@ -515,6 +520,39 @@ public final class TestMap {
         // raccorder, chaque ergol garde la sienne.
         coloredLine(level, port.east(), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.RP1, "rp1");
         coloredLine(level, port.east(2), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.LOX, "liquid_oxygen");
+    }
+
+    /**
+     * Le pas de tir habité : un tablier 9×9 et sa tour à ascenseur, en service, la fusée orbitale habitée sur sa table. Le
+     * carneau part vers l'est, la tour à l'ouest ; au sud, les ports d'ergols et leurs réservoirs créatifs, et une source
+     * d'énergie. On monte par la tour, on embarque par le portique, et la séquence s'ouvre à bord (touche de saut) : le
+     * plein, le décollage, la montée sans coupure jusqu'à l'orbite, le pilotage à la main dans le couloir, l'amarrage,
+     * le retour.
+     */
+    private static void crewedPad(ServerLevel level, int x0, int z0) {
+        loadAround(level, x0, z0, 2);
+        BlockPos tablePos = new BlockPos(x0, Y, z0);
+        level.setBlock(tablePos, ModBlocks.LAUNCH_TABLE.get().defaultBlockState(), Block.UPDATE_ALL);
+        if (!(level.getBlockEntity(tablePos) instanceof com.orbitalis.phase1.spaceport.LaunchTableBlockEntity table)) {
+            return;
+        }
+        var plan = com.orbitalis.phase1.spaceport.PadPlan.forKit(4, true, Direction.EAST);
+        table.setPlan(plan);
+        for (var piece : plan.pieces()) {
+            level.setBlock(tablePos.offset(piece.offset()), piece.display(), Block.UPDATE_ALL);
+        }
+        int edge = plan.radius() + 1;
+        level.setBlock(tablePos.south(edge).west(3), ModBlocks.CREATIVE_ENERGY_SOURCE.get().defaultBlockState(), Block.UPDATE_ALL);
+        table.getPower().generate(com.orbitalis.phase1.spaceport.LaunchTableBlockEntity.POWER_CAPACITY);
+        table.commission(true);
+        table.setRocket(com.orbitalis.core.creative.CreativeRockets.crewedOrbital());
+        // Le portique se place de lui-même à la hauteur de la cabine.
+        table.refresh(level);
+        coloredLine(level, tablePos.south(edge).west(1), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.RP1, "rp1");
+        coloredLine(level, tablePos.south(edge), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.LOX, "liquid_oxygen");
+        coloredLine(level, tablePos.south(edge).east(1), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.LH2, "liquid_hydrogen");
+        coloredLine(level, tablePos.south(edge).east(2), com.orbitalis.phase1.spaceport.FuelPortBlock.Kind.CH4, "liquid_methane");
+        sign(level, tablePos.south(edge + 6).east(4), Component.translatable("testmap.orbitalis.zone.crewed_pad"), null, null);
     }
 
     /** Un port de pas de tir, trois tuyaux de la couleur de son ergol vers le sud, puis le réservoir créatif de cet ergol. */
