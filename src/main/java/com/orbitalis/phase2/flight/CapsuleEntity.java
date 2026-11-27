@@ -287,6 +287,14 @@ public class CapsuleEntity extends Entity {
     public static final double RCS_MAX = 1.2;
     public static final double CONTACT_SPEED = 0.12;
     public static final double CAPTURE_DISTANCE = 0.45;
+    /**
+     * La descente depuis l'orbite, avant le passage au-dessus de la Terre : ticks écoulés (0 sans descente), sa durée, et
+     * les altitudes de départ et d'arrivée, en km. Pendant ce temps, le ciel de l'orbite montre la Terre qui grandit, le
+     * plasma s'allume ; au bout, la capsule passe au-dessus de l'Overworld, à la même altitude (voir REENTRY_HEIGHT).
+     */
+    private int descent;
+    public static final int DESCENT_TICKS = 140;
+    public static final float ORBIT_KM = 382.0F;
     /** Vitesse de la capsule pendant l'amarrage à la main, en blocs par tick : rien ne la freine, sinon ses propulseurs. */
     private Vec3 dockVelocity = Vec3.ZERO;
 
@@ -774,7 +782,30 @@ public class CapsuleEntity extends Entity {
      */
     public boolean isAtmosphericEntry() {
         Phase phase = getPhase();
-        return phase == Phase.REENTRY || phase == Phase.MARS_ENTRY;
+        // La descente depuis l'orbite entre dans l'air avant même de passer au-dessus de la Terre.
+        return phase == Phase.REENTRY || phase == Phase.MARS_ENTRY || phase == Phase.ORBIT && descending() && flightKm() < 110.0F;
+    }
+
+    /** Pour les essais et l'outil de capture : une capsule en orbite libre, là où elle est. */
+    public void parkForTest() {
+        originX = getX();
+        originZ = getZ();
+        setPhase(Phase.ORBIT);
+    }
+
+    /** Pour les essais et l'outil de capture : le freinage, sur-le-champ, au-dessus de l'endroit où est la capsule. */
+    public void deorbitForTest(ServerLevel level) {
+        originX = getX();
+        originZ = getZ();
+        station = null;
+        docked = false;
+        setPhase(Phase.ORBIT);
+        deorbit(level);
+    }
+
+    /** Vrai pendant la descente depuis l'orbite, avant le passage au-dessus de la Terre. */
+    public boolean descending() {
+        return getPhase() == Phase.ORBIT && entityData.get(FLIGHT_KM) > 0.0F;
     }
 
     /** Où en est le gonflement des parachutes, de 0 (ils sortent de leur sac) à 1 (voile pleine). */
@@ -1110,6 +1141,7 @@ public class CapsuleEntity extends Entity {
         if (orbit == null) {
             return false;
         }
+        entityData.set(FLIGHT_KM, 0.0F);
         setPhase(Phase.ORBIT);
         station = rendezvous ? StationManager.nearest(level.getServer(), ResearchManager.agencyKey(player), originX, originZ) : null;
         docked = false;
@@ -1506,6 +1538,10 @@ public class CapsuleEntity extends Entity {
      */
     private void tickOrbit(ServerLevel level) {
         boolean aboard = getFirstPassenger() instanceof ServerPlayer;
+        if (descent > 0) {
+            tickDescent(level);
+            return;
+        }
         // La navette laissée vide rentre dans sa soute : on la ressortira depuis la passerelle.
         stowing = shuttle && !isVehicle() ? stowing + 1 : 0;
         if (stowing >= SHUTTLE_STOW_TICKS) {
@@ -1717,13 +1753,50 @@ public class CapsuleEntity extends Entity {
         return departing > 0;
     }
 
-    /** Freinage : la capsule quitte l'orbite et réapparaît au-dessus de son pas de tir, pour sa rentrée. */
+    /**
+     * Freinage : la capsule quitte l'orbite. Au-dessus de la Terre, avec un équipage, elle descend d'abord quelques
+     * secondes dans le ciel de l'orbite (voir tickDescent) ; puis elle réapparaît au-dessus de son pas de tir, pour sa
+     * rentrée, sans que rien ne change à l'écran.
+     */
     private void deorbit(ServerLevel level) {
+        if (!shuttle && level.dimension() == SpaceRules.ORBIT && getFirstPassenger() instanceof ServerPlayer && descent == 0) {
+            descent = 1;
+            entityData.set(FLIGHT_KM, ORBIT_KM);
+            tell(Component.translatable("capsule.orbitalis.deorbit").withStyle(ChatFormatting.GOLD));
+            return;
+        }
+        reenter(level);
+    }
+
+    /**
+     * La descente dans le ciel de l'orbite : l'altitude tombe de celle de l'orbite à celle où la capsule passera au-dessus
+     * de la Terre, de plus en plus vite ; le ciel des clients la suit (la Terre grandit), le plasma s'allume dans l'air.
+     */
+    private void tickDescent(ServerLevel level) {
+        descent++;
+        float t = Math.min(1.0F, descent / (float) DESCENT_TICKS);
+        float arrival = (float) ((REENTRY_HEIGHT - level.getServer().overworld().getSeaLevel()) / com.orbitalis.phase1.spaceport.FlightProfile.BLOCKS_PER_KM);
+        float km = Mth.lerp(t * t, ORBIT_KM, arrival);
+        entityData.set(FLIGHT_KM, km);
+        if (descent % 10 == 0) {
+            tell(Component.translatable("capsule.orbitalis.hud.reentry", Math.round(km * com.orbitalis.phase1.spaceport.FlightProfile.BLOCKS_PER_KM)));
+        }
+        if (descent >= DESCENT_TICKS) {
+            descent = 0;
+            entityData.set(FLIGHT_KM, 0.0F);
+            reenter(level);
+        }
+    }
+
+    /** La capsule passe au-dessus de la planète, pour sa rentrée. */
+    private void reenter(ServerLevel level) {
         com.orbitalis.phase3.interstellar.ShipDestination below = shuttle ? com.orbitalis.phase3.interstellar.ShipDestination.byOrbit(level.dimension()) : null;
         ServerLevel planet = shuttle ? (below == null ? null : level.getServer().getLevel(below.planet())) : level.getServer().overworld();
         if (planet == null) {
             return;
         }
+        // Déjà lancée : le plasma de la descente ne s'éteint pas au passage.
+        fallSpeed = REENTRY_SPEED;
         setPhase(Phase.REENTRY);
         tell(Component.translatable(shuttle ? "capsule.orbitalis.shuttle_deorbit" : "capsule.orbitalis.deorbit").withStyle(ChatFormatting.GOLD));
         teleport(new TeleportTransition(planet, new Vec3(originX, REENTRY_HEIGHT, originZ), Vec3.ZERO,
@@ -1793,7 +1866,7 @@ public class CapsuleEntity extends Entity {
 
     /** Altitude du vol calculé pendant la montée, en km ; 0 hors de la montée. */
     public float flightKm() {
-        return getPhase() == Phase.ASCENT ? entityData.get(FLIGHT_KM) : 0.0F;
+        return getPhase() == Phase.ASCENT || getPhase() == Phase.ORBIT ? entityData.get(FLIGHT_KM) : 0.0F;
     }
 
     /**

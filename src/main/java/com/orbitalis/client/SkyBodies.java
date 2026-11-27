@@ -99,11 +99,28 @@ final class SkyBodies {
         } else if (SpaceRules.isOrbit(level)) {
             // La Lune, haute dans le ciel, puis la Terre. Juste après une montée, elle est encore vue d'un peu plus
             // haut, ou d'un peu plus bas, et son sol est la vraie région survolée (voir OrbitArrival).
-            disc(minecraft, moonTexture(), OrbitArrival.moon(MOON_FROM_ORBIT), 4.5F);
+            Vector3f moon = OrbitArrival.moon(MOON_FROM_ORBIT);
+            disc(minecraft, moonTexture(), moon, 4.5F);
             altitude = OrbitArrival.altitude(ALTITUDE);
-            planetBelow(minecraft, earthTexture(), OrbitArrival.groundX(scroll), OrbitArrival.groundZ(), time, sun, 0x8FC4FF, 0xC8E4FF,
-                    OrbitArrival.site());
+            float gx = OrbitArrival.groundX(scroll);
+            float gz = OrbitArrival.groundZ();
+            PlanetSurface.Site site = OrbitArrival.site();
+            com.orbitalis.phase2.flight.CapsuleEntity cabin = EarthReturn.descending();
+            if (cabin != null) {
+                // La descente vers la Terre : elle grandit, et son sol glisse jusqu'à celui du point d'arrivée.
+                altitude = (float) (cabin.flightKm() * RADIUS / EARTH_RADIUS_KM);
+                float progress = EarthReturn.progress(cabin);
+                PlanetSurface.Site below = PlanetSurface.nearest(cabin.getX(), cabin.getZ());
+                double ox = below != null ? below.table.getX() : 0.0;
+                double oz = below != null ? below.table.getZ() : 0.0;
+                gx = EarthReturn.glide(gx, (float) ((cabin.getX() - ox) / BLOCKS_PER_UNIT), progress);
+                gz = EarthReturn.glide(gz, (float) ((cabin.getZ() - oz) / BLOCKS_PER_UNIT), progress);
+                patchFade = 1.0F - progress;
+                EarthReturn.note(sun, moon);
+            }
+            planetBelow(minecraft, earthTexture(), gx, gz, time, sun, 0x8FC4FF, 0xC8E4FF, site);
             altitude = ALTITUDE;
+            patchFade = 1.0F;
         } else if (SpaceRules.isMoon(level)) {
             disc(minecraft, earthDiscTexture(), new Vector3f(0.3F, 0.72F, 0.62F), 8.0F);
         } else if (SpaceRules.isEuropa(level)) {
@@ -129,6 +146,8 @@ final class SkyBodies {
     private static float altitude = ALTITUDE;
     private static float opacity = 1.0F;
     private static float distance;
+    /** Opacité des relevés du vrai sol, par-dessus la planète (ils s'effacent ou paraissent en fondu). */
+    static float patchFade = 1.0F;
     private static com.mojang.blaze3d.pipeline.RenderPipeline pipeline = RenderPipelines.END_SKY;
     private static org.joml.Matrix4fc view;
 
@@ -198,8 +217,11 @@ final class SkyBodies {
         if (site != null) {
             for (int slot : new int[] {PlanetSurface.COUNTRY, PlanetSurface.ORBIT, PlanetSurface.REGION}) {
                 DynamicTexture image = site.texture(slot);
-                if (image != null) {
+                if (image != null && patchFade > 0.01F) {
+                    float kept = opacity;
+                    opacity = kept * patchFade;
                     draw(minecraft, image, patch(site, slot, gx, gz, horizon, sun));
+                    opacity = kept;
                 }
             }
         }

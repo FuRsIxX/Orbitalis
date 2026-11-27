@@ -185,7 +185,9 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
         state.lunar = capsule.isLunar() || capsule.isMartian() || capsule.isEuropan();
         state.attitude.set(capsule.attitude(partialTicks));
         CapsuleEntity.Phase burningPhase = capsule.getPhase();
-        state.plasma = burningPhase == CapsuleEntity.Phase.REENTRY || burningPhase == CapsuleEntity.Phase.MARS_ENTRY ? Mth.clamp((float) (capsule.yo - capsule.getY() - 1.2) / 2.0F, 0.0F, 1.0F) : 0.0F;
+        state.plasma = burningPhase == CapsuleEntity.Phase.REENTRY || burningPhase == CapsuleEntity.Phase.MARS_ENTRY ? Mth.clamp((float) (capsule.yo - capsule.getY() - 1.2) / 2.0F, 0.0F, 1.0F)
+                // La descente depuis l'orbite : l'air s'embrase sous le bouclier dès 125 km.
+                : capsule.descending() ? 1.0F - ramp(capsule.flightKm(), 95.0F, 125.0F) : 0.0F;
         state.burning = burningPhase == CapsuleEntity.Phase.LUNAR_DESCENT ? 1 : burningPhase == CapsuleEntity.Phase.LUNAR_ASCENT ? 2
                 : burningPhase == CapsuleEntity.Phase.POWERED_DESCENT ? (capsule.isBurning() ? 2 : 0)
                 : burningPhase == CapsuleEntity.Phase.ABORT ? 3 : 0;

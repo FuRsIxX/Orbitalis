@@ -28,19 +28,21 @@ public class WarpLoadingScreen extends LevelLoadingScreen {
                 SpaceRules.TARANTULA_ORBIT)) {
             event.registerIncomingEffect(orbit, WarpLoadingScreen::new);
         }
+        // Le retour d'orbite sur Terre, sans coupure (voir EarthReturn).
+        event.registerIncomingEffect(net.minecraft.world.level.Level.OVERWORLD, WarpLoadingScreen::new);
     }
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         // Pendant un saut, ou à l'arrivée d'une montée sans coupure (voir OrbitArrival), on voit à travers.
-        if (!WarpFx.active() && !OrbitArrival.hidingLoad()) {
+        if (!WarpFx.active() && !(OrbitArrival.hidingLoad() || EarthReturn.hidingLoad())) {
             super.extractBackground(graphics, mouseX, mouseY, partialTick);
         }
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        if (OrbitArrival.hidingLoad() && !WarpFx.active()) {
+        if ((OrbitArrival.hidingLoad() || EarthReturn.hidingLoad()) && !WarpFx.active()) {
             // Arrivée d'une montée : rien à dessiner, le ciel de l'orbite reprend l'image du ciel d'en haut.
             return;
         }

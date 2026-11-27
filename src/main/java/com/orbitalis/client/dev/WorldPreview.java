@@ -2203,6 +2203,36 @@ public final class WorldPreview {
                 com.orbitalis.Orbitalis.LOGGER.info("APERCU amarrage : à bord {}", player.startRiding(capsule, true, false));
             }
         }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 20));
+        // Le retour sur Terre sans coupure (v2) : une capsule en orbite libre, le joueur à bord, le freinage, puis une
+        // image toutes les 10 ticks jusqu'aux parachutes.
+        SHOTS.add(new Shot("orbit_return_board", level -> {
+            ServerLevel orbit = level.getServer().getLevel(SpaceRules.ORBIT);
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+            if (orbit != null && player != null) {
+                run(level, "gamemode creative @a");
+                CapsuleEntity capsule = new CapsuleEntity(ModEntities.CAPSULE.get(), orbit);
+                capsule.setPos(origin.getX() + 0.5, SpaceRules.PARKING_HEIGHT, origin.getZ() + 0.5);
+                capsule.parkForTest();
+                orbit.addFreshEntity(capsule);
+                player.teleportTo(orbit, capsule.getX(), capsule.getY(), capsule.getZ() + 6.0, java.util.Set.of(), 180.0F, 20.0F, true);
+                com.orbitalis.Orbitalis.LOGGER.info("APERCU retour : à bord {}", player.startRiding(capsule, true, false));
+            }
+        }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 40));
+        SHOTS.add(new Shot("orbit_return_go", level -> {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+            if (player != null && player.getVehicle() instanceof CapsuleEntity capsule && capsule.level() instanceof ServerLevel orbit) {
+                capsule.deorbitForTest(orbit);
+            }
+        }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 4));
+        for (int frame = 0; frame < 44; frame++) {
+            SHOTS.add(new Shot("orbit_returnf_%02d".formatted(frame), level -> {
+                ServerPlayer player = level.getServer().getPlayerList().getPlayers().isEmpty() ? null : level.getServer().getPlayerList().getPlayers().get(0);
+                if (player != null) {
+                    com.orbitalis.Orbitalis.LOGGER.info("APERCU retour : {} y {} {}", player.level().dimension().identifier(), Math.round(player.getY()),
+                            player.getVehicle() instanceof CapsuleEntity capsule ? capsule.getPhase() + " " + Math.round(capsule.flightKm()) : "à pied");
+                }
+            }, Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 6));
+        }
         SHOTS.add(new Shot("orbit_dock_manual", level -> net.minecraft.client.Minecraft.getInstance().execute(
                 () -> com.orbitalis.client.PilotControls.testPilot(true)), Double.NaN, 0.0, 0.0, 0.0F, 0.0F, 4));
         for (int frame = 0; frame < 40; frame++) {

@@ -242,8 +242,10 @@ public final class SpaceTransition {
             return;
         }
         Above above = Above.of(minecraft, camera);
-        Vector3f sun = celestial(sunAngle);
-        Vector3f moon = celestial(moonAngle);
+        // Juste après un retour d'orbite, le Soleil et la Lune partent de là où on les voyait en orbite.
+        Vector3f sun = EarthReturn.sun(celestial(sunAngle));
+        Vector3f moon = EarthReturn.moon(celestial(moonAngle));
+        SkyBodies.patchFade = EarthReturn.groundFade();
         // Les étoiles de l'espace, le Soleil et la Lune, là où le jeu les met.
         SpaceSky.INSTANCE.drawStars(false, false, (float) Math.pow(share, 1.5), COVER_BLEND);
         float swap = swap(share);
@@ -251,6 +253,7 @@ public final class SpaceTransition {
         SkyBodies.moonFromAbove(minecraft, moon, swap);
         // La Terre d'en haut, derrière le terrain du monde, qu'elle prolonge.
         SkyBodies.earthFromAbove(minecraft, above.altitude(), above.x(), above.z(), sun, above.site(), earth, 0.0F, COVER_BLEND, null);
+        SkyBodies.patchFade = 1.0F;
         OrbitArrival.note(height, above.altitude(), above.x(), above.z(), sun, moon, above.site());
     }
 
@@ -267,7 +270,9 @@ public final class SpaceTransition {
         }
         // Le terrain, devenu tout petit sous soi, s'efface sous la Terre vue d'en haut.
         Above above = Above.of(minecraft, camera);
-        SkyBodies.earthFromAbove(minecraft, above.altitude(), above.x(), above.z(), celestial(sunAngle), above.site(), cover, COVER_DISTANCE,
-                cover >= 0.999F ? COVER_DEPTH : COVER_BLEND, event.getModelViewMatrix());
+        SkyBodies.patchFade = EarthReturn.groundFade();
+        SkyBodies.earthFromAbove(minecraft, above.altitude(), above.x(), above.z(), EarthReturn.sun(celestial(sunAngle)), above.site(), cover,
+                COVER_DISTANCE, cover >= 0.999F ? COVER_DEPTH : COVER_BLEND, event.getModelViewMatrix());
+        SkyBodies.patchFade = 1.0F;
     }
 }
