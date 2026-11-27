@@ -154,6 +154,24 @@ def flash(size=32):
     return img
 
 
+def engine_glow(size=32):
+    """
+    Lueur des moteurs : des anneaux blancs francs, de plus en plus transparents vers le bord, sans branches. Le jeu la
+    teinte (orangée sous une tuyère) et la pose face à la caméra, ou à plat sur le tablier.
+    """
+    half = size / 2.0
+    rings = [(0.2, 255), (0.36, 200), (0.52, 140), (0.68, 88), (0.82, 46), (0.94, 20), (1.0, 8)]
+    img = [[CLEAR for _ in range(size)] for _ in range(size)]
+    for y in range(size):
+        for x in range(size):
+            t = math.hypot(x + 0.5 - half, y + 0.5 - half) / half
+            for limit, alpha in rings:
+                if t < limit:
+                    img[y][x] = (255, 255, 255, alpha)
+                    break
+    return img
+
+
 SMOKE = ["#F2F2F0", "#DAD9D6", "#BDBCB8", "#9C9B97"]
 # Fumée de lancement : éclairée par les flammes à sa naissance, puis brune, puis grise.
 LIT_SMOKE = ["#FFEBCB", "#F3D2A6", "#D8B48C", "#B39373"]
@@ -279,10 +297,12 @@ if __name__ == "__main__":
         with open(os.path.join(PARTICLE_DIR, name + ".json"), "w", newline="\n") as f:
             json.dump({"textures": names}, f, indent=2)
     # Particules d'explosion : elles reprennent les images d'une autre, en bien plus gros (voir OrbitalisParticle).
-    for alias, source in {"blast_fire": "trench_fire", "blast_smoke": "launch_smoke", "blast_cryo": "launch_steam"}.items():
+    for alias, source in {"blast_fire": "trench_fire", "blast_smoke": "launch_smoke", "blast_cryo": "launch_steam",
+                          "launch_billow": "launch_steam", "launch_billow_lit": "launch_steam"}.items():
         with open(os.path.join(PARTICLE_DIR, alias + ".json"), "w", newline=chr(10)) as f:
             json.dump({"textures": ["orbitalis:%s_%d" % (source, k) for k in range(len(PARTICLES[source]))]}, f, indent=2)
     write_png(os.path.join(TEXTURE_DIR, "planet.png"), planet_texture())
+    write_png(os.path.join(ASSETS, "textures", "entity", "engine_glow.png"), engine_glow())
     # Les images de Jupiter, de Proxima, de TRAPPIST-1 et de Kepler-452b sont dessinées par generate_europa.py,
     # generate_proxima.py, generate_trappist.py, generate_kepler.py et generate_tarantula.py.
     with open(os.path.join(PARTICLE_DIR, "planet.json"), "w", newline=chr(10)) as f:

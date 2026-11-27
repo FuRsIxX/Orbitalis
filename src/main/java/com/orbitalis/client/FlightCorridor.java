@@ -43,16 +43,20 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * Le couloir de vol : quand le pilote tient lui-même la fusée (touche de pilotage manuel), la trajectoire idéale de la
- * montée se dessine dans le ciel, en anneaux lumineux à franchir, une seconde de vol de l'un à l'autre. Ils sont verts
- * tant que la fusée est dans le couloir, orange quand elle s'en écarte, rouges au-delà : c'est alors de la vitesse
- * perdue pour l'orbite. La trajectoire vient du serveur (voir {@code FlightPathPayload}) ; elle est la même que suit
- * l'ordinateur de bord quand il pilote.
+ * montée se dessine dans le ciel en une traînée de lumière à suivre, sur une douzaine de secondes de vol devant la
+ * fusée (voir {@link GuideTrail}). Elle est verte tant que la fusée est dans le couloir, orange quand elle s'en écarte,
+ * rouge au-delà : c'est alors de la vitesse perdue pour l'orbite, et des pointillés montrent par où la rejoindre. La
+ * trajectoire vient du serveur (voir {@code FlightPathPayload}) ; elle est la même que suit l'ordinateur de bord quand
+ * il pilote.
  */
 @EventBusSubscriber(modid = Orbitalis.MODID, value = Dist.CLIENT)
 public final class FlightCorridor {
-    /** Anneaux dessinés devant la fusée, et points de trajectoire de l'un à l'autre (un point tous les 4 ticks : une seconde). */
-    private static final int RINGS = 8;
-    private static final int SPACING = 5;
+    /**
+     * Points de trajectoire dessinés devant la fusée (un point tous les 4 ticks : 60 points, douze secondes de vol), et
+     * point visé pour suivre le couloir (deux secondes devant).
+     */
+    private static final int AHEAD = 60;
+    private static final int LOOK_AHEAD = 10;
 
     static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
             .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
@@ -130,7 +134,7 @@ public final class FlightCorridor {
     /** Le point où regarder pour suivre le couloir : la trajectoire, deux secondes devant la capsule ; {@code null} hors pilotage. */
     static Vec3 lookAhead() {
         CapsuleEntity capsule = piloted();
-        return capsule == null ? null : point(nearest(capsule.position()) + 2 * SPACING);
+        return capsule == null ? null : point(nearest(capsule.position()) + LOOK_AHEAD);
     }
 
     /** Couleur du couloir pour cet écart : vert dedans, orange au bord, rouge au-delà. */
@@ -147,61 +151,30 @@ public final class FlightCorridor {
         Minecraft minecraft = Minecraft.getInstance();
         Vec3 camera = minecraft.gameRenderer.mainCamera().position();
         int from = nearest(capsule.position());
-        int rgb = tint(deviation(capsule));
-        float radius = capsule.flightShape() != null && capsule.flightShape().isWide() ? 9.0F : 6.0F;
-        BufferBuilder builder = new BufferBuilder(new ByteBufferBuilder(DefaultVertexFormat.POSITION_COLOR.getVertexSize() * 4 * RINGS * 24),
+        double deviation = deviation(capsule);
+        int rgb = tint(deviation);
+        java.util.List<Vector3f> path = new java.util.ArrayList<>();
+        for (int k = from; k <= Math.min(points() - 1, from + AHEAD); k++) {
+            path.add(relative(point(k), camera));
+        }
+        float time = (minecraft.level.getGameTime() + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false)) / 20.0F;
+        BufferBuilder builder = new BufferBuilder(new ByteBufferBuilder(DefaultVertexFormat.POSITION_COLOR.getVertexSize() * 4 * 4096),
                 PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int ring = 1; ring <= RINGS; ring++) {
-            int k = from + ring * SPACING;
-            if (k >= points() - 1) {
-                break;
-            }
-            Vec3 centre = point(k);
-            Vec3 along = point(k + 1).subtract(point(k - 1));
-            if (along.lengthSqr() < 1.0E-6) {
-                continue;
-            }
-            // Les anneaux lointains s'estompent ; le plus proche est le plus vif.
-            float alpha = 0.9F - 0.08F * (ring - 1);
-            ring(builder, centre.subtract(camera), along.normalize(), radius * (1.0F + 0.05F * ring), 0.45F + 0.05F * ring,
-                    (int) (alpha * 255) << 24 | rgb);
+        boolean wide = capsule.flightShape() != null && capsule.flightShape().isWide();
+        // La traînée naît un peu devant le nez, file sur douze secondes de vol et s'efface au loin.
+        GuideTrail.ribbon(builder, GuideTrail.smooth(path, 1.5F),
+                new GuideTrail.Style(rgb, wide ? 0.7F : 0.5F, 0.0035F, 36.0F, wide ? 22.0F : 14.0F, 0.55F, 0.85F, 22.0F), time);
+        if (deviation > LaunchTableBlockEntity.CORRIDOR * 0.5) {
+            // Hors de la ligne : des pointillés partent de la fusée vers le point de la traînée à rejoindre.
+            Vec3 nose = capsule.position().add(0.0, capsule.getBbHeight(), 0.0);
+            GuideTrail.dashes(builder, relative(nose, camera), relative(point(from + LOOK_AHEAD), camera), rgb, 0.18F, 0.0022F, time,
+                    Mth.clamp((float) (deviation / LaunchTableBlockEntity.CORRIDOR), 0.4F, 0.9F));
         }
         draw(minecraft, builder, new Matrix4f(event.getModelViewMatrix()));
     }
 
-    /**
-     * Un anneau : seize segments épais, en gros pixels, dans le plan perpendiculaire à la trajectoire, et quatre crans
-     * qui marquent son centre.
-     */
-    static void ring(BufferBuilder builder, Vec3 centre, Vec3 along, float radius, float thickness, int argb) {
-        Vector3f t = new Vector3f((float) along.x, (float) along.y, (float) along.z);
-        Vector3f u = new Vector3f(t).cross(Math.abs(t.y) < 0.9F ? new Vector3f(0.0F, 1.0F, 0.0F) : new Vector3f(1.0F, 0.0F, 0.0F)).normalize();
-        Vector3f v = new Vector3f(t).cross(u).normalize();
-        Vector3f c = new Vector3f((float) centre.x, (float) centre.y, (float) centre.z);
-        int segments = 16;
-        for (int s = 0; s < segments; s++) {
-            float a0 = Mth.TWO_PI * s / segments;
-            float a1 = Mth.TWO_PI * (s + 1) / segments;
-            Vector3f d0 = new Vector3f(u).mul(Mth.cos(a0)).add(new Vector3f(v).mul(Mth.sin(a0)));
-            Vector3f d1 = new Vector3f(u).mul(Mth.cos(a1)).add(new Vector3f(v).mul(Mth.sin(a1)));
-            float inner = radius - thickness * 0.5F;
-            float outer = radius + thickness * 0.5F;
-            builder.addVertex(new Vector3f(d0).mul(inner).add(c)).setColor(argb);
-            builder.addVertex(new Vector3f(d0).mul(outer).add(c)).setColor(argb);
-            builder.addVertex(new Vector3f(d1).mul(outer).add(c)).setColor(argb);
-            builder.addVertex(new Vector3f(d1).mul(inner).add(c)).setColor(argb);
-        }
-        for (int s = 0; s < 4; s++) {
-            float angle = Mth.HALF_PI * s;
-            Vector3f d = new Vector3f(u).mul(Mth.cos(angle)).add(new Vector3f(v).mul(Mth.sin(angle)));
-            Vector3f side = new Vector3f(t).cross(d).normalize(thickness * 0.5F);
-            Vector3f in = new Vector3f(d).mul(radius - thickness * 2.5F).add(c);
-            Vector3f out = new Vector3f(d).mul(radius).add(c);
-            builder.addVertex(new Vector3f(in).sub(side)).setColor(argb);
-            builder.addVertex(new Vector3f(out).sub(side)).setColor(argb);
-            builder.addVertex(new Vector3f(out).add(side)).setColor(argb);
-            builder.addVertex(new Vector3f(in).add(side)).setColor(argb);
-        }
+    static Vector3f relative(Vec3 at, Vec3 camera) {
+        return new Vector3f((float) (at.x - camera.x), (float) (at.y - camera.y), (float) (at.z - camera.z));
     }
 
     static void draw(Minecraft minecraft, BufferBuilder builder, Matrix4f view) {
@@ -228,33 +201,49 @@ public final class FlightCorridor {
     }
 
     /**
-     * La ligne du pilotage, en haut de l'écran : en manuel, l'écart au couloir et la touche pour rendre la main à
-     * l'ordinateur ; sinon, la touche pour prendre la main.
+     * La carte du pilotage, en haut de l'écran. Sans la main : une pastille discrète, la touche pour la prendre. En main :
+     * une carte de verre, l'état et la touche pour rendre la main, et la jauge du couloir, qui se remplit avec l'écart
+     * (verte, puis orange, rouge au-delà du couloir), avec l'écart en blocs. Elle s'ouvre et se referme en douceur.
      */
     static void drawHud(GuiGraphicsExtractor graphics, Font font, int width, CapsuleEntity capsule) {
         if (capsule == null || !capsule.isFollowingRocket()) {
             return;
         }
         Component key = PilotControls.MANUAL.getTranslatedKeyMessage();
-        Component line;
-        int color;
-        if (PilotControls.manual()) {
-            if (path == null || !table.equals(capsule.getTable())) {
-                line = Component.translatable("pilot.orbitalis.manual.on", key);
-                color = 0xFFEAF6FF;
-            } else {
-                double deviation = deviation(capsule);
-                line = Component.translatable(deviation > LaunchTableBlockEntity.CORRIDOR ? "pilot.orbitalis.manual.off_course" : "pilot.orbitalis.manual.on",
-                        key).append(Component.literal("  ·  ")).append(Component.translatable("pilot.orbitalis.manual.deviation", Math.round(deviation)));
-                color = 0xFF000000 | tint(deviation);
-            }
-        } else {
-            line = Component.translatable("pilot.orbitalis.manual.off", key);
-            color = 0xFF7F96A8;
+        boolean manual = PilotControls.manual();
+        boolean known = manual && path != null && table.equals(capsule.getTable());
+        float open = com.orbitalis.client.screen.Ui.tween(com.orbitalis.client.screen.Ui.key(40, 1, 0, 0, 0), known ? 1.0F : 0.0F, 0.0F, 10.0F);
+        double deviation = known ? deviation(capsule) : 0.0;
+        boolean off = known && deviation > LaunchTableBlockEntity.CORRIDOR;
+        int accent = manual ? 0xFF000000 | tint(deviation) : com.orbitalis.client.screen.Ui.MUTED;
+        Component line = Component.translatable(!manual ? "pilot.orbitalis.manual.off" : off ? "pilot.orbitalis.manual.off_course" : "pilot.orbitalis.manual.on", key);
+        String text = com.orbitalis.client.screen.Ui.fit(font, line.getString(), width - 60);
+        int w = Math.max(font.width(text) + 26, Math.round(Mth.lerp(open, 0.0F, 200.0F)));
+        w = Math.min(w, width - 20);
+        int h = 16 + Math.round(14 * open);
+        int x = (width - w) / 2;
+        int y = 6;
+        com.orbitalis.client.screen.Ui.glass(graphics, x, y, w, h, off ? com.orbitalis.client.screen.Ui.alpha(accent, com.orbitalis.client.screen.Ui.pulse(0.35F, 7.0F)) : accent, 1.0F);
+        // La pastille d'état : elle palpite hors du couloir.
+        float beat = off ? com.orbitalis.client.screen.Ui.pulse(0.3F, 7.0F) : 1.0F;
+        com.orbitalis.client.screen.Ui.dot(graphics, x + 8, y + 5, com.orbitalis.client.screen.Ui.alpha(accent, beat));
+        graphics.text(font, text, x + 17, y + 4, manual ? 0xFFEAF6FF : com.orbitalis.client.screen.Ui.MUTED, false);
+        if (open < 0.05F) {
+            return;
         }
-        int textWidth = font.width(line);
-        int x = (width - textWidth) / 2;
-        graphics.fill(x - 6, 20, x + textWidth + 6, 33, 0xB00C141D);
-        graphics.text(font, line, x, 23, color, false);
+        // La jauge du couloir : de zéro à deux fois sa largeur ; un repère marque le bord du couloir.
+        String blocks = Component.translatable("pilot.orbitalis.manual.deviation", Math.round(deviation)).getString();
+        int gx = x + 8;
+        int gw = w - 24 - font.width(blocks);
+        int gy = y + 20;
+        if (gw > 30) {
+            float share = (float) Mth.clamp(deviation / (2.0 * LaunchTableBlockEntity.CORRIDOR), 0.0, 1.0);
+            graphics.fill(gx, gy, gx + Math.round(gw * 0.3F), gy + 4, com.orbitalis.client.screen.Ui.alpha(0xFF4FE0A0, 0.18F * open));
+            graphics.fill(gx + Math.round(gw * 0.3F), gy, gx + gw / 2, gy + 4, com.orbitalis.client.screen.Ui.alpha(0xFFFFC24A, 0.18F * open));
+            graphics.fill(gx + gw / 2, gy, gx + gw, gy + 4, com.orbitalis.client.screen.Ui.alpha(0xFFFF5A4A, 0.18F * open));
+            com.orbitalis.client.screen.Ui.bar(graphics, gx, gy, gw, 4, share, accent);
+            graphics.fill(gx + gw / 2, gy - 2, gx + gw / 2 + 1, gy + 6, com.orbitalis.client.screen.Ui.alpha(0xFFFFFFFF, 0.7F * open));
+            graphics.text(font, blocks, gx + gw + 8, gy - 2, com.orbitalis.client.screen.Ui.alpha(accent, open), false);
+        }
     }
 }

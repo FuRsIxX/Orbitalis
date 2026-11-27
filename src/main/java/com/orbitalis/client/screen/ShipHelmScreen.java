@@ -18,7 +18,17 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  * Le poste de pilotage du vaisseau interstellaire : où il se trouve, le voyant de chacun de ses systèmes, la destination
  * du prochain saut, et en une phrase ce qui l'en empêche. Le bouton ordonne le saut ; le compte à rebours suit à bord.
  */
-public class ShipHelmScreen extends Screen implements BlockScreen {
+public class ShipHelmScreen extends Screen implements BlockScreen, Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int WIDTH = 250;
     private static final int HEIGHT = 222;
     private static final int PAD = 12;

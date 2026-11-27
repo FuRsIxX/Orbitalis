@@ -2650,6 +2650,25 @@ helper.assertTrue(table.command(LaunchStep.VALVES, agency) == null && table.areV
             RocketStats stats = RocketStats.of(RocketItem.design(rocket));
             FlightSimulation flight = FlightSimulation.of(stats);
             String name = rocket.getHoverName().getString();
+            // La trajectoire dans le monde : un virage gravitationnel. Presque droite au départ, elle s'incline ensuite
+            // sans jamais revenir en arrière.
+            double[] heights = {20, 60, 120, 200, 300, 420, 600, 830};
+            StringBuilder shape = new StringBuilder();
+            double last = -1.0;
+            for (double height : heights) {
+                double along = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, height)
+                        - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
+                shape.append(String.format(java.util.Locale.ROOT, " %d:%.0f", (int) height, along));
+                helper.assertTrue(along >= last - 1.0E-6, name + " : la trajectoire ne doit pas revenir en arrière");
+                last = along;
+            }
+            Orbitalis.LOGGER.info("Trajectoire de {} (hauteur:distance au sol, en blocs) :{}", name, shape);
+            double low = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 40.0)
+                    - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
+            double high = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 830.0)
+                    - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
+            helper.assertTrue(low < 8.0 && high > 0.2 * 830.0, name + " : la trajectoire devrait monter droit puis s'incliner ("
+                    + (int) low + " blocs à 40 de haut, " + (int) high + " à 830)");
             List<FlightSimulation.EventType> types = flight.events().stream().map(FlightSimulation.Event::type).toList();
             Orbitalis.LOGGER.info("Vol calculé de {} : {} s, {} km, {} m/s, marge {} kg, événements {}", name, (int) flight.duration(),
                     (int) (flight.maxAltitude() / 1000), (int) flight.speed(1.0), (int) flight.propellantLeft(), types);

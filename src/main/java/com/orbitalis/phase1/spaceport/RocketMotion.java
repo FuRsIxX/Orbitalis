@@ -30,7 +30,7 @@ public final class RocketMotion {
      * Distance au pas de tir que la fusée ne dépasse pas, en blocs. La table, restée au sol, calcule le vol : son
      * morceau de monde est retenu en mémoire tant qu'il dure, mais on borne tout de même l'éloignement.
      */
-    public static final double LIMIT = 700.0;
+    public static final double LIMIT = 4_000.0;
     /**
      * Pour les tests automatiques : une limite plus courte. Un joueur simulé ne garde pas le monde en mémoire autour
      * de lui ; sa cabine ne doit donc pas sortir de la zone que le test retient. Zéro en temps normal.
@@ -75,6 +75,50 @@ public final class RocketMotion {
         double limit = testLimit > 0.0 ? testLimit : LIMIT;
         if (away > limit) {
             // Au bord de la zone, la fusée ne va pas plus loin : elle garde sa hauteur et sa vitesse le long du bord.
+            x *= limit / away;
+            z *= limit / away;
+            double outward = (vx * x + vz * z) / limit;
+            if (outward > 0.0) {
+                vx -= outward * x / limit;
+                vz -= outward * z / limit;
+            }
+        }
+    }
+
+    /**
+     * Un tick de vol le long de la trajectoire : la fusée avance du pas {@code step} de sa trajectoire, dont la direction
+     * est {@code tangent}, mais dans l'axe de son nez. Le nez sur la trajectoire, elle la suit exactement ; de travers,
+     * elle s'en écarte, de plus en plus vite à mesure qu'elle accélère, et l'écart pris lui reste.
+     */
+    public void glide(Vector3d step, Vector3d tangent, Vector3d nose) {
+        Vector3d along = new Vector3d(step);
+        if (tangent.lengthSquared() > 1.0E-12 && nose.lengthSquared() > 1.0E-12) {
+            new org.joml.Quaterniond().rotationTo(new Vector3d(tangent).normalize(), new Vector3d(nose).normalize()).transform(along);
+        }
+        vx = along.x;
+        vy = along.y;
+        vz = along.z;
+        x += vx;
+        y += vy;
+        z += vz;
+        bound();
+    }
+
+    /** Place la fusée à cet endroit de son vol, en partant de là où elle était (sa vitesse en découle). */
+    public void place(Vector3d at) {
+        vx = at.x - x;
+        vy = at.y - y;
+        vz = at.z - z;
+        x = at.x;
+        y = at.y;
+        z = at.z;
+    }
+
+    /** Au bord de la zone, la fusée ne va pas plus loin : elle garde sa hauteur et sa vitesse le long du bord. */
+    private void bound() {
+        double away = Math.sqrt(x * x + z * z);
+        double limit = testLimit > 0.0 ? testLimit : LIMIT;
+        if (away > limit) {
             x *= limit / away;
             z *= limit / away;
             double outward = (vx * x + vz * z) / limit;

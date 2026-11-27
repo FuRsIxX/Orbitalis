@@ -124,10 +124,9 @@ public final class CockpitHud {
         }
     }
 
-    /** Un panneau : fond sombre et translucide, coins adoucis, contour fin, comme le bloc d'instruments du vol. */
+    /** Un panneau : une carte de verre sombre, comme les cartes du vol, avec le filet bleu de l'accent. */
     private static void panel(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
-        Ui.round(graphics, x - 1, y - 1, w + 2, h + 2, 0xE00C1015);
-        Ui.frame(graphics, x - 1, y - 1, w + 2, h + 2, 0x80394450);
+        Ui.glass(graphics, x - 1, y - 1, w + 2, h + 2, COLOR_ACCENT, 1.0F);
     }
 
     private static void row(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, String key, String value, int color) {
@@ -287,14 +286,15 @@ public final class CockpitHud {
                 alerts |= CockpitAlerts.MANEUVER;
             }
             float pulse = 0.5F + 0.5F * Mth.sin(clock * 0.35F);
-            Ui.round(graphics, cardX, cardY, cardW, 44, 0xD80C1015);
-            Ui.frame(graphics, cardX, cardY, cardW, 44, Ui.alpha(color, 0.55F + 0.45F * pulse));
-            // La touche, en grand.
+            // La carte monte en place à l'ouverture de la fenêtre.
+            float shown = Ui.easeOut((clock - openedAt + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false)) / 6.0F);
+            cardY += Math.round(10.0F * (1.0F - shown));
+            Ui.glass(graphics, cardX, cardY, cardW, 44, color, shown);
+            Ui.frame(graphics, cardX, cardY, cardW, 44, Ui.alpha(color, (0.35F + 0.45F * pulse) * shown));
+            // La touche, en grand, comme une touche de clavier.
             String key = PilotControls.name(PilotControls.STEP).getString().toUpperCase(Locale.ROOT);
             int keyW = Math.max(44, font.width(key) + 14);
-            Ui.round(graphics, cardX + 8, cardY + 8, keyW, 22, Ui.alpha(color, 0.25F + 0.2F * pulse));
-            Ui.frame(graphics, cardX + 8, cardY + 8, keyW, 22, color);
-            graphics.text(font, key, cardX + 8 + (keyW - font.width(key)) / 2, cardY + 15, COLOR_TEXT, false);
+            keycap(graphics, font, key, cardX + 8, cardY + 8, keyW, 22, color, 0.25F + 0.2F * pulse);
             // Ce qu'elle fait, et le temps qui reste.
             int tx = cardX + 16 + keyW;
             int room = cardX + cardW - 8 - tx;
@@ -303,8 +303,7 @@ public final class CockpitHud {
             String now = Component.translatable("pilot.orbitalis.decide.now").getString() + " · " + data.flightWindow() + " s";
             graphics.text(font, Ui.fit(font, now, room), tx, cardY + 21, color, false);
             // La fenêtre qui se referme.
-            graphics.fill(cardX + 8, cardY + 36, cardX + cardW - 8, cardY + 38, 0x40FFFFFF);
-            graphics.fill(cardX + 8, cardY + 36, cardX + 8 + Math.round((cardW - 16) * left), cardY + 38, color);
+            Ui.bar(graphics, cardX + 8, cardY + 36, cardW - 16, 3, left, color);
             return;
         }
         // Le résultat de la dernière décision, deux secondes, en s'effaçant.
@@ -320,10 +319,11 @@ public final class CockpitHud {
             text = Ui.fit(font, text, cardW - 20);
             int w = font.width(text) + 24;
             int x = (width - w) / 2;
-            int y = cardY + 16;
-            Ui.round(graphics, x, y, w, 16, Ui.alpha(0xFF0C1015, 0.85F * fade));
-            Ui.frame(graphics, x, y, w, 16, Ui.alpha(color, 0.8F * fade));
-            graphics.fill(x + 6, y + 6, x + 10, y + 10, Ui.alpha(color, fade));
+            // Elle surgit d'un léger rebond, puis s'efface.
+            float pop = Ui.easeOut((clock - feedbackAt) / 5.0F);
+            int y = cardY + 16 + Math.round(6.0F * (1.0F - pop));
+            Ui.glass(graphics, x, y, w, 16, color, fade * pop);
+            Ui.dot(graphics, x + 6, y + 6, Ui.alpha(color, fade));
             graphics.text(font, text, x + 15, y + 4, Ui.alpha(color, Math.max(0.1F, fade)), false);
             return;
         }
@@ -346,11 +346,20 @@ public final class CockpitHud {
             text = Component.translatable("pilot.orbitalis.decide.next", name).getString() + (eta > 0 ? " · " + eta + " s" : "");
         }
         text = Ui.fit(font, text, cardW - 20);
-        int w = font.width(text) + 16;
+        int w = font.width(text) + 20;
         int x = (width - w) / 2;
         int y = cardY + 16;
-        Ui.round(graphics, x, y, w, 15, 0xA00C1015);
-        graphics.text(font, text, x + 8, y + 4, color, false);
+        Ui.glass(graphics, x, y, w, 15, color, 0.85F);
+        graphics.text(font, text, x + 11, y + 4, color, false);
+    }
+
+    /** Une touche de clavier dessinée : un bloc en relief, éclairé d'en haut, ombré en bas, et son nom au centre. */
+    private static void keycap(GuiGraphicsExtractor graphics, Font font, String name, int x, int y, int w, int h, int color, float glow) {
+        Ui.round(graphics, x, y + 1, w, h, 0xC0000000);
+        Ui.round(graphics, x, y, w, h - 1, Ui.mix(0xFF141A22, color, glow));
+        graphics.fillGradient(x + 1, y + 1, x + w - 1, y + h / 2, 0x22FFFFFF, 0x00FFFFFF);
+        Ui.frame(graphics, x, y, w, h - 1, color);
+        graphics.text(font, name, x + (w - font.width(name)) / 2, y + (h - 9) / 2, COLOR_TEXT, false);
     }
 
     /** Les touches des QTE, dans l'ordre de leur numéro : W, S, A, D (telles que le joueur les a réglées). */
@@ -379,19 +388,20 @@ public final class CockpitHud {
         if (state == LaunchTableBlockEntity.QTE_ACTIVE) {
             alerts |= CockpitAlerts.MANEUVER;
             float pulse = 0.5F + 0.5F * Mth.sin(clock * 0.45F);
-            Ui.round(graphics, cardX, cardY, cardW, 44, 0xFA1A1408);
+            Ui.glass(graphics, cardX, cardY, cardW, 44, COLOR_WARNING, 1.0F);
+            graphics.fill(cardX + 1, cardY + 1, cardX + cardW - 1, cardY + 43, Ui.alpha(COLOR_WARNING, 0.06F + 0.05F * pulse));
             Ui.frame(graphics, cardX, cardY, cardW, 44, Ui.alpha(COLOR_WARNING, 0.55F + 0.45F * pulse));
             String name = PilotControls.name(QTE_KEYS[key]).getString().toUpperCase(Locale.ROOT);
             int keyW = Math.max(28, font.width(name) + 14);
             int kx = cardX + 8;
             int ky = cardY + 8;
-            Ui.round(graphics, kx, ky, keyW, 22, 0xC00C1015);
+            keycap(graphics, font, name, kx, ky, keyW, 22, COLOR_WARNING, 0.1F);
             if (hold && held > 0.0F) {
-                int fill = Math.round(22 * held);
-                graphics.fill(kx + 1, ky + 22 - fill, kx + keyW - 1, ky + 22, Ui.alpha(COLOR_OK, 0.7F));
+                // La touche se remplit de vert, de bas en haut, pendant qu'on la tient.
+                int fill = Math.round(20 * held);
+                graphics.fill(kx + 1, ky + 21 - fill, kx + keyW - 1, ky + 21, Ui.alpha(COLOR_OK, 0.45F));
+                graphics.text(font, name, kx + (keyW - font.width(name)) / 2, ky + 6, COLOR_TEXT, false);
             }
-            Ui.frame(graphics, kx, ky, keyW, 22, COLOR_WARNING);
-            graphics.text(font, name, kx + (keyW - font.width(name)) / 2, ky + 7, COLOR_TEXT, false);
             int tx = kx + keyW + 8;
             int room = cardX + cardW - 8 - tx;
             graphics.text(font, Ui.fit(font, Component.translatable("pilot.orbitalis.qte.title").getString(), room), tx, cardY + 9, COLOR_WARNING, false);
@@ -399,8 +409,7 @@ public final class CockpitHud {
             graphics.text(font, Ui.fit(font, what, room), tx, cardY + 21, COLOR_TEXT, false);
             float share = Mth.clamp(left / (float) LaunchTableBlockEntity.QTE_WINDOW, 0.0F, 1.0F);
             int color = share > 0.5F ? COLOR_WARNING : COLOR_BAD;
-            graphics.fill(cardX + 8, cardY + 36, cardX + cardW - 8, cardY + 38, 0x40FFFFFF);
-            graphics.fill(cardX + 8, cardY + 36, cardX + 8 + Math.round((cardW - 16) * share), cardY + 38, color);
+            Ui.bar(graphics, cardX + 8, cardY + 36, cardW - 16, 3, share, color);
             return;
         }
         boolean ok = state == LaunchTableBlockEntity.QTE_DONE;
@@ -412,9 +421,9 @@ public final class CockpitHud {
         int w = font.width(text) + 24;
         int x = (width - w) / 2;
         int y = cardY + 16;
-        Ui.round(graphics, x, y, w, 16, 0xFA0C1015);
-        Ui.frame(graphics, x, y, w, 16, ok ? Ui.alpha(color, 0.8F) : Ui.alpha(color, 0.5F + 0.5F * Mth.sin(clock * 0.5F)));
-        graphics.fill(x + 6, y + 6, x + 10, y + 10, color);
+        Ui.glass(graphics, x, y, w, 16, color, 1.0F);
+        Ui.frame(graphics, x, y, w, 16, ok ? Ui.alpha(color, 0.6F) : Ui.alpha(color, 0.5F + 0.5F * Mth.sin(clock * 0.5F)));
+        Ui.dot(graphics, x + 6, y + 6, color);
         graphics.text(font, text, x + 15, y + 4, color, false);
     }
 
@@ -437,8 +446,11 @@ public final class CockpitHud {
     private static void drawTelemetry(GuiGraphicsExtractor graphics, Font font, int width, int height, FlightHudPayload data, RocketStats stats,
             double progress) {
         java.util.List<String> parts = new java.util.ArrayList<>();
-        parts.add(number(data.speed()) + " m/s");
-        parts.add(number(data.altitudeKm()) + " km");
+        // Les chiffres glissent d'une valeur à l'autre au lieu de sauter entre deux nouvelles du vol.
+        float speed = Ui.tween(Ui.key(42, 1, 0, 0, 0), data.speed(), data.speed(), 8.0F);
+        float altitude = Ui.tween(Ui.key(42, 2, 0, 0, 0), data.altitudeKm(), data.altitudeKm(), 8.0F);
+        parts.add(number(speed) + " m/s");
+        parts.add(number(altitude) + " km");
         if (stats != null) {
             double apoapsis = FlightProfile.orbitKm(stats, progress)[0];
             parts.add("Ap " + (Double.isInfinite(apoapsis) ? "∞" : number(apoapsis) + " km"));
@@ -449,12 +461,28 @@ public final class CockpitHud {
                 }
             }
         }
-        String line = Ui.fit(font, String.join("   ·   ", parts), width - 40);
-        int w = font.width(line) + 20;
+        // Des cases séparées par des filets, chacune à la largeur de sa valeur ; tout tient dans la largeur de l'écran.
+        int gap = 16;
+        int total = gap;
+        for (String part : parts) {
+            total += font.width(part) + gap;
+        }
+        while (total > width - 40 && parts.size() > 2) {
+            total -= font.width(parts.remove(parts.size() - 1)) + gap;
+        }
+        int w = Math.min(total, width - 40);
         int x = (width - w) / 2;
         int y = height - 22;
-        Ui.round(graphics, x, y, w, 15, 0xA00C1015);
-        graphics.text(font, line, x + 10, y + 4, COLOR_TEXT, false);
+        Ui.glass(graphics, x, y, w, 15, COLOR_ACCENT, 0.9F);
+        int cx = x + gap;
+        for (int k = 0; k < parts.size(); k++) {
+            String part = Ui.fit(font, parts.get(k), x + w - cx - 4);
+            graphics.text(font, part, cx, y + 4, k == 0 ? COLOR_TEXT : 0xFFC9D2DC, false);
+            cx += font.width(part) + gap;
+            if (k < parts.size() - 1 && cx - gap / 2 < x + w - 4) {
+                graphics.fill(cx - gap / 2, y + 3, cx - gap / 2 + 1, y + 12, 0x40FFFFFF);
+            }
+        }
         if (data.stress() > 0.0F) {
             String structure = Component.translatable("pilot.orbitalis.visor.structure", Math.round(100.0F - data.stress() * 100.0F)).getString();
             graphics.text(font, structure, (width - font.width(structure)) / 2, y - 12, data.stress() > 0.6F ? COLOR_BAD : COLOR_WARNING, true);

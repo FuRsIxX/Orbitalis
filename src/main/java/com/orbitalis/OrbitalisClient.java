@@ -275,6 +275,9 @@ public class OrbitalisClient {
         event.registerSpriteSet(ModParticles.LAUNCH_DUST.get(), sprites -> OrbitalisParticle.provider(OrbitalisParticle.Style.LAUNCH_DUST, sprites));
         event.registerSpriteSet(ModParticles.HEAT_HAZE.get(), sprites -> OrbitalisParticle.provider(OrbitalisParticle.Style.HEAT_HAZE, sprites));
         event.registerSpriteSet(ModParticles.LAUNCH_FLASH.get(), sprites -> OrbitalisParticle.provider(OrbitalisParticle.Style.LAUNCH_FLASH, sprites));
+        event.registerSpriteSet(ModParticles.LAUNCH_BILLOW.get(), sprites -> OrbitalisParticle.provider(OrbitalisParticle.Style.LAUNCH_BILLOW, sprites));
+        event.registerSpriteSet(ModParticles.LAUNCH_BILLOW_LIT.get(),
+                sprites -> OrbitalisParticle.provider(OrbitalisParticle.Style.LAUNCH_BILLOW_LIT, sprites));
     }
 
     /** Rendu 3D des démonstrations du manuel. */

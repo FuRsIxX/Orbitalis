@@ -2836,6 +2836,39 @@ public final class WorldPreview {
         // L'atelier : les machines en marche, posées en -24 -60 10.
         // Le pas de tir habité, prêt à partir (v2).
         SHOTS.add(new Shot("tm_crewed_pad", null, -44.0, -48.0, 62.0, 140.0F, 12.0F, 80));
+        // Le lancement vu du sol, sur ce pas de tir : le compte à rebours part, on attend T-5 s, puis une image toutes les
+        // 6 ticks jusqu'à T+7 s, et la montée en levant les yeux.
+        SHOTS.add(new Shot("tm_fx_launch", level -> {
+            run(level, "gamemode spectator @a");
+            run(level, "time set noon");
+            if (level.getBlockEntity(new BlockPos(-62, -60, 40)) instanceof LaunchTableBlockEntity table) {
+                // Un lanceur de satellites, sans équipage : c'est la table qui le dessine, sur sa vraie trajectoire.
+                table.removeRocket();
+                table.setRocket(com.orbitalis.core.creative.CreativeRockets.satelliteLauncher());
+                table.refresh(level);
+                table.setReliable(true);
+                table.getPower().generate(LaunchTableBlockEntity.POWER_CAPACITY);
+                table.command(com.orbitalis.phase1.spaceport.LaunchStep.VALVES, "preview");
+                for (net.minecraft.world.level.material.Fluid fluid : new net.minecraft.world.level.material.Fluid[] {ModFluids.RP1.get(),
+                        ModFluids.LIQUID_OXYGEN.get(), ModFluids.LIQUID_HYDROGEN.get(), ModFluids.LIQUID_METHANE.get()}) {
+                    table.fill(fluid, 1_000_000, false);
+                }
+                boolean started = table.startCountdown("preview");
+                com.orbitalis.Orbitalis.LOGGER.info("APERCU lancement vu du sol : compte à rebours {}, plein {}, en service {}, manque {}", started,
+                        table.isFuelled(), table.isOperational(), table.getComplex().missing());
+            }
+        }, -38.0, -57.0, 62.0, 130.0F, -12.0F, 500));
+        for (int frame = 0; frame < 40; frame++) {
+            SHOTS.add(new Shot("tm_fx_%02d".formatted(frame), null, -38.0, -57.0, 62.0, 130.0F, -12.0F, 6));
+        }
+        for (int frame = 0; frame < 4; frame++) {
+            SHOTS.add(new Shot("tm_fx_climb_%02d".formatted(frame), null, -38.0, -57.0, 62.0, 130.0F, -40.0F - 8.0F * frame, 16));
+        }
+        // Puis on suit la fusée, à une trentaine de blocs : la séparation des étages, de près.
+        for (int frame = 0; frame < 90; frame++) {
+            SHOTS.add(new Shot("tm_fx_follow_%02d".formatted(frame), level -> followRocket(level, new BlockPos(-62, -60, 40)), Double.NaN, 0.0, 0.0,
+                    0.0F, 0.0F, 8));
+        }
         SHOTS.add(new Shot("tm_machines", null, -22.0, -58.2, 14.8, 180.0F, 24.0F, 80));
         // Les fusées du catalogue : en blocs au premier rang, assemblées au second.
         SHOTS.add(new Shot("tm_rockets", null, -14.0, -38.0, 22.0, -50.0F, 22.0F, 120));
@@ -3204,8 +3237,39 @@ public final class WorldPreview {
         String only = System.getProperty("orbitalis.previewOnly", "");
         if (!only.isEmpty()) {
             java.util.Set<String> names = java.util.Set.of(only.split(","));
-            SHOTS.removeIf(shot -> !names.contains(shot.name()));
+            // « nom* » prend toutes les vues dont le nom commence ainsi.
+            SHOTS.removeIf(shot -> !names.contains(shot.name())
+                    && names.stream().noneMatch(name -> name.endsWith("*") && shot.name().startsWith(name.substring(0, name.length() - 1))));
         }
+    }
+
+    /** Place la caméra à côté de la fusée habitée qui monte de cette table, tournée vers elle. */
+    private static void followRocket(ServerLevel level, BlockPos table) {
+        com.orbitalis.phase2.flight.CapsuleEntity capsule = null;
+        for (var found : level.getEntitiesOfClass(com.orbitalis.phase2.flight.CapsuleEntity.class,
+                new net.minecraft.world.phys.AABB(table).inflate(300.0, 1200.0, 300.0))) {
+            if (found.isFollowingRocket()) {
+                capsule = found;
+            }
+        }
+        net.minecraft.world.phys.Vec3 rocket;
+        if (capsule != null) {
+            rocket = capsule.position().add(0.0, -9.0, 0.0);
+        } else if (level.getBlockEntity(table) instanceof LaunchTableBlockEntity pad && pad.getPhase() == LaunchTableBlockEntity.Phase.FLIGHT) {
+            // Sans équipage : la fusée est là où la table la fait voler, à mi-hauteur.
+            rocket = net.minecraft.world.phys.Vec3.atBottomCenterOf(table).add(pad.flightOffset()).add(0.0, 1.0 + pad.rocketHeight() * 0.5, 0.0);
+        } else {
+            return;
+        }
+        double x = rocket.x + 24.0;
+        double y = rocket.y + 3.0;
+        double z = rocket.z + 24.0;
+        double tx = rocket.x;
+        double ty = rocket.y;
+        double tz = rocket.z;
+        float yaw = (float) Math.toDegrees(-Math.atan2(tx - x, tz - z));
+        float pitch = (float) Math.toDegrees(-Math.atan2(ty - (y + 1.62), Math.hypot(tx - x, tz - z)));
+        run(level, "tp @a %.2f %.2f %.2f %.1f %.1f".formatted(x, y, z, yaw, pitch).replace(',', '.'));
     }
 
     /** Cherche le centre spatial de cette sorte le plus proche de la scène, comme la commande « locate ». */

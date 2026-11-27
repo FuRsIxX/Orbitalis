@@ -143,6 +143,11 @@ public class LaunchTableRenderer implements BlockEntityRenderer<LaunchTableBlock
         boolean enginesOut;
         float driftX;
         float driftZ;
+        /** La lueur des moteurs au pied de la fusée : sa hauteur au-dessus de la table, son écart, la demi-largeur de la fusée. */
+        float glowAscent;
+        float glowDriftX;
+        float glowDriftZ;
+        float halfWidth;
     }
 
     public LaunchTableRenderer(BlockEntityRendererProvider.Context context) {
@@ -181,6 +186,16 @@ public class LaunchTableRenderer implements BlockEntityRenderer<LaunchTableBlock
         state.glow = phase == LaunchTableBlockEntity.Phase.COUNTDOWN
                 ? Mth.clamp((LaunchTableBlockEntity.IGNITION_TICKS / 20.0F - remaining) / 1.2F, 0.0F, 1.0F)
                 : phase == LaunchTableBlockEntity.Phase.FLIGHT ? Mth.clamp(1.0F - table.ascent(partialTicks) / 110.0F, 0.0F, 1.0F) : 0.0F;
+        state.halfWidth = Math.max(0.25F, table.rocketHalfWidth());
+        state.glowAscent = 0.0F;
+        state.glowDriftX = 0.0F;
+        state.glowDriftZ = 0.0F;
+        if (phase == LaunchTableBlockEntity.Phase.FLIGHT && state.glow > 0.0F) {
+            state.glowAscent = table.renderAscent(partialTicks);
+            Vec3 drift = table.renderDrift(partialTicks);
+            state.glowDriftX = (float) drift.x;
+            state.glowDriftZ = (float) drift.z;
+        }
         // Sans fusée, les bras au repos montrent les conduites d'un lanceur à kérosène.
         RocketFuel fuel = table.requiredFuel();
         state.lox = fuel.isEmpty() || fuel.oxygen() > 0;
@@ -299,7 +314,44 @@ public class LaunchTableRenderer implements BlockEntityRenderer<LaunchTableBlock
         if (state.towerVisible) {
             submitArms(state, poseStack, collector);
         }
+        if (state.glow > 0.01F) {
+            submitEngineLight(state, poseStack, collector, camera.orientation);
+        }
     }
+
+    /**
+     * La lumière des moteurs, de l'allumage jusqu'à ce que la fusée soit haute : un halo éblouissant à ses tuyères,
+     * et une flaque de lumière orangée sur le tablier, qui palpite avec la combustion et pâlit à mesure qu'elle monte.
+     */
+    private static void submitEngineLight(State state, PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view) {
+        float pulse = 1.0F + 0.08F * Mth.sin((float) (state.time % 10_000.0) * 2.3F) + 0.05F * Mth.sin((float) (state.time % 10_000.0) * 5.1F);
+        float glow = state.glow;
+        poseStack.pushPose();
+        poseStack.translate(0.5F + state.glowDriftX, 1.0F + state.glowAscent, 0.5F + state.glowDriftZ);
+        CapsuleRenderer.submitGlow(poseStack, collector, view, (state.halfWidth * 4.0F + 2.0F) * pulse, Mth.clamp((int) (200.0F * glow), 0, 255) << 24 | 0xFFC070);
+        CapsuleRenderer.submitGlow(poseStack, collector, view, (state.halfWidth * 1.8F + 0.8F) * pulse, Mth.clamp((int) (240.0F * glow), 0, 255) << 24 | 0xFFF4E0);
+        poseStack.popPose();
+        // Sur le tablier : la flaque de lumière, d'autant plus pâle que la fusée s'en éloigne.
+        float pool = glow * Math.max(0.0F, 1.0F - state.glowAscent / 40.0F);
+        if (pool > 0.01F) {
+            float size = (state.radius + 2.5F) * (1.0F + 0.35F * Math.min(1.0F, state.glowAscent / 20.0F)) * pulse;
+            int argb = Mth.clamp((int) (150.0F * pool), 0, 255) << 24 | 0xFFA050;
+            poseStack.pushPose();
+            poseStack.translate(0.5F, 1.03F, 0.5F);
+            collector.submitCustomGeometry(poseStack, net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucentEmissive(ENGINE_POOL),
+                    (pose, buffer) -> {
+                        float[][] corners = {{-1.0F, -1.0F, 0.0F, 0.0F}, {-1.0F, 1.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F, 1.0F}, {1.0F, -1.0F, 1.0F, 0.0F}};
+                        for (int k = 0; k < 4; k++) {
+                            float[] c = corners[k];
+                            buffer.addVertex(pose, c[0] * size, 0.0F, c[1] * size).setColor(argb).setUv(c[2], c[3])
+                                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+                        }
+                    });
+            poseStack.popPose();
+        }
+    }
+
+    private static final net.minecraft.resources.Identifier ENGINE_POOL = com.orbitalis.Orbitalis.id("textures/entity/engine_glow.png");
 
     /** Ce que la tour porte et qui s'anime : ses bras ombilicaux et ses passerelles d'embarquement. */
     private static void submitArms(State state, PoseStack poseStack, SubmitNodeCollector collector) {

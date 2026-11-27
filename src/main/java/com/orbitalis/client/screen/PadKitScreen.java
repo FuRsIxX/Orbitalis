@@ -35,7 +35,17 @@ import org.joml.Matrix3x2fStack;
  * Ouvert sur une table déjà posée, il change son plan (en gardant son orientation). Sinon il arme le kit : le plan
  * s'esquisse en jeu, et se pose d'un clic sur le sol.
  */
-public class PadKitScreen extends Screen {
+public class PadKitScreen extends Screen implements Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int COLOR_ACCENT = Ui.ACCENT;
     private static final int COLOR_TEXT = Ui.TEXT;
     private static final int COLOR_MUTED = Ui.MUTED;

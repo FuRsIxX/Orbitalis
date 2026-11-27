@@ -27,16 +27,27 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  * le mode, la taille de la zone ou le tronçon entier, le remplacement, le carottage, puis ce que permet la tour. À
  * droite, la carte des filons que dressent les satellites, et les sortes à extraire, qu'un clic coche ou décoche.
  */
-public class DerrickScreen extends AbstractContainerScreen<DerrickMenu> implements BlockScreen {
+public class DerrickScreen extends AbstractContainerScreen<DerrickMenu> implements BlockScreen, Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     // Couleurs des écrans de machines (voir tools/generate_textures.py, gui_panel et gui_slot).
-    private static final int FILL = 0xFFC6C6C6;
-    private static final int DARK = 0xFF373737;
-    private static final int SHADOW = 0xFF555555;
-    private static final int WHITE = 0xFFFFFFFF;
-    private static final int SLOT = 0xFF8B8B8B;
+    // La palette sombre des fenêtres de machine : face, creux, reliefs, emplacements.
+    private static final int FILL = 0xFF10151B;
+    private static final int DARK = 0xFF07090C;
+    private static final int SHADOW = 0xFF080A0E;
+    private static final int WHITE = 0xFF2E3742;
+    private static final int SLOT = 0xFF171D25;
     private static final int SCREEN = 0xFF18221C;
     private static final int GAUGE = 0xFF222426;
-    private static final int LABEL = 0xFF404040;
+    private static final int LABEL = Ui.MUTED;
     private static final int OK = 0xFF7CE08A;
     private static final int IDLE = 0xFF9DB5A4;
     private static final int WARN = 0xFFFFC857;
@@ -135,8 +146,8 @@ public class DerrickScreen extends AbstractContainerScreen<DerrickMenu> implemen
         int x = leftPos;
         int y = topPos;
         // Le panneau des machines : bord noir, reflet, ombre.
-        rect(graphics, x + 1, y, WIDTH - 2, HEIGHT, 0xFF000000);
-        rect(graphics, x, y + 1, WIDTH, HEIGHT - 2, 0xFF000000);
+        rect(graphics, x + 1, y, WIDTH - 2, HEIGHT, 0xFF232A33);
+        rect(graphics, x, y + 1, WIDTH, HEIGHT - 2, 0xFF232A33);
         rect(graphics, x + 1, y + 1, WIDTH - 2, HEIGHT - 2, SHADOW);
         rect(graphics, x + 1, y + 1, WIDTH - 4, HEIGHT - 4, WHITE);
         rect(graphics, x + 3, y + 3, WIDTH - 6, HEIGHT - 6, FILL);
@@ -212,8 +223,8 @@ public class DerrickScreen extends AbstractContainerScreen<DerrickMenu> implemen
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        graphics.text(font, Ui.fit(font, title.getString(), 168), 8, 6, LABEL, false);
-        graphics.text(font, playerInventoryTitle, 8, inventoryLabelY, LABEL, false);
+        graphics.text(font, Ui.fit(font, title.getString(), 168), 8, 6, Ui.TEXT, false);
+        Ui.heading(graphics, font, playerInventoryTitle, 8, inventoryLabelY);
         // L'écran d'état : l'état en couleur, puis la couche et ce qui a été extrait.
         String stateName = Component.translatable("derrick.orbitalis.state." + state().name().toLowerCase(Locale.ROOT)).getString();
         graphics.text(font, Ui.fit(font, stateName, 117), 50, 80, stateColor(), false);

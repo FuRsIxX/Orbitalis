@@ -31,9 +31,16 @@ public class OrbitalisParticle extends SingleQuadParticle {
      * @param solid       vrai si la particule est pleine : ses pixels sont opaques, elle ne devient jamais
      *                    transparente et rétrécit en fin de vie au lieu de s'effacer. Un nuage de particules pleines
      *                    reste juste vu de l'intérieur : aucune ne masque à tort celles qui sont derrière elle
+     * @param lit         vrai si la particule naît dans les flammes : orangée et lumineuse d'abord, elle refroidit et
+     *                    reprend sa couleur et la lumière du lieu au premier tiers de sa vie
      */
     public record Style(int minLifetime, int maxLifetime, float size, float growth, float gravity, float friction, float fade,
-            float alpha, boolean glowing, boolean collides, boolean tumbled, boolean solid) {
+            float alpha, boolean glowing, boolean collides, boolean tumbled, boolean solid, boolean lit) {
+        public Style(int minLifetime, int maxLifetime, float size, float growth, float gravity, float friction, float fade,
+                float alpha, boolean glowing, boolean collides, boolean tumbled, boolean solid) {
+            this(minLifetime, maxLifetime, size, growth, gravity, friction, fade, alpha, glowing, collides, tumbled, solid, false);
+        }
+
         /** Style ordinaire : chaque particule est tournée au hasard. */
         public Style(int minLifetime, int maxLifetime, float size, float growth, float gravity, float friction, float fade,
                 float alpha, boolean glowing, boolean collides) {
@@ -47,11 +54,16 @@ public class OrbitalisParticle extends SingleQuadParticle {
 
         /** Le même style, en particules pleines. */
         public Style asSolid() {
-            return new Style(minLifetime, maxLifetime, size, growth, gravity, friction, fade, 1.0F, glowing, collides, tumbled, true);
+            return new Style(minLifetime, maxLifetime, size, growth, gravity, friction, fade, 1.0F, glowing, collides, tumbled, true, lit);
+        }
+
+        /** Le même style, né dans les flammes. */
+        public Style asLit() {
+            return new Style(minLifetime, maxLifetime, size, growth, gravity, friction, fade, alpha, glowing, collides, tumbled, solid, true);
         }
 
         /** Grosses volutes de fumée des moteurs-fusées. */
-        public static final Style EXHAUST_SMOKE = new Style(110, 200, 0.4F, 2.6F, -0.0006F, 0.94F, 0.3F, 1.0F, false, true).asSolid();
+        public static final Style EXHAUST_SMOKE = new Style(170, 300, 0.6F, 3.6F, -0.0006F, 0.94F, 0.3F, 1.0F, false, true).asSolid();
         /** Jet de flamme des moteurs-fusées. */
         public static final Style ENGINE_FLAME = new Style(10, 18, 0.5F, 0.35F, 0.0F, 0.96F, 0.3F, 1.0F, true, false);
         /** Étincelles. */
@@ -89,6 +101,13 @@ public class OrbitalisParticle extends SingleQuadParticle {
         public static final Style BLAST_CRYO = new Style(60, 110, 1.4F, 3.0F, 0.0008F, 0.93F, 0.35F, 1.0F, false, false).asSolid();
         /** Éclair d'allumage : immense et très bref. */
         public static final Style LAUNCH_FLASH = new Style(5, 8, 2.4F, 1.8F, 0.0F, 1.0F, 0.9F, 0.8F, true, false, false);
+        /**
+         * Volutes du décollage : la vapeur du déluge et les gaz des moteurs, en énormes boules qui roulent hors du pas de
+         * tir, montent en colonne et s'étalent, et ne se dissipent qu'au bout d'une dizaine de secondes.
+         */
+        public static final Style LAUNCH_BILLOW = new Style(170, 300, 1.0F, 3.4F, -0.0016F, 0.955F, 0.3F, 1.0F, false, true).asSolid();
+        /** Les mêmes, nées sous les tuyères : dorées par les flammes, elles blanchissent en s'éloignant. */
+        public static final Style LAUNCH_BILLOW_LIT = new Style(140, 240, 0.9F, 3.2F, -0.0022F, 0.95F, 0.3F, 1.0F, false, true).asSolid().asLit();
     }
 
     private final Style style;
@@ -113,7 +132,20 @@ public class OrbitalisParticle extends SingleQuadParticle {
         this.alpha = startAlpha;
         this.roll = style.tumbled() ? random.nextFloat() * 6.2832F : 0.0F;
         this.oRoll = roll;
+        if (style.lit()) {
+            warm(0.0F);
+        }
         setSpriteFromAge(sprites);
+    }
+
+    /** Part de la vie pendant laquelle une particule née dans les flammes en garde la couleur et la lumière. */
+    private static final float LIT_SHARE = 0.35F;
+
+    /** Teinte d'une particule née dans les flammes : orangée, puis de plus en plus blanche. */
+    private void warm(float life) {
+        float heat = Math.max(0.0F, 1.0F - life / LIT_SHARE);
+        heat *= heat;
+        setColor(1.0F, 1.0F - 0.36F * heat, 1.0F - 0.64F * heat);
     }
 
     @Override
@@ -137,6 +169,9 @@ public class OrbitalisParticle extends SingleQuadParticle {
         }
         setSpriteFromAge(sprites);
         float life = age / (float) lifetime;
+        if (style.lit()) {
+            warm(life);
+        }
         if (!style.solid() && style.fade() > 0.0F && life > 1.0F - style.fade()) {
             alpha = startAlpha * Math.max(0.0F, (1.0F - life) / style.fade());
         }
@@ -156,6 +191,9 @@ public class OrbitalisParticle extends SingleQuadParticle {
 
     @Override
     public int getLightCoords(float partialTick) {
+        if (style.lit() && (age + partialTick) / lifetime < LIT_SHARE) {
+            return LightCoordsUtil.FULL_BRIGHT;
+        }
         return style.glowing() ? LightCoordsUtil.FULL_BRIGHT : super.getLightCoords(partialTick);
     }
 

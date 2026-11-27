@@ -663,26 +663,54 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
     static void submitStages(PoseStack poseStack, SubmitNodeCollector collector, List<com.orbitalis.phase1.spaceport.RocketBlock.Part> parts,
             com.orbitalis.phase1.spaceport.RocketBlock.Size size, int base, float[] ages, float time, org.joml.Quaternionf view, boolean burning,
             float thin) {
-        // Le dard des moteurs de l'étage allumé : le premier qui n'a pas été largué.
+        // Le dard des moteurs de l'étage allumé : le premier qui n'a pas été largué. Le dernier largage dit où en est
+        // l'allumage de cet étage : la séparation, un court vol sur l'élan, puis le moteur qui monte en puissance.
         int lit = 0;
+        float sinceDrop = -1.0F;
         for (int stage = 0; stage < ages.length && ages[stage] >= 0.0F; stage++) {
             lit = com.orbitalis.phase2.flight.CapsuleEntity.stageStart(parts, stage + 1);
+            sinceDrop = ages[stage];
         }
         boolean wide = size == com.orbitalis.phase1.spaceport.RocketBlock.Size.LARGE;
-        if (burning) {
+        float power = sinceDrop < 0.0F ? 1.0F : rise((sinceDrop - IGNITION_DELAY) / IGNITION_RISE);
+        // Dans l'air dense du départ, le jet est un long dard éblouissant ; plus haut, il s'élargit et pâlit.
+        float width = (wide ? 2.8F : 1.2F) * (1.0F + 1.3F * thin);
+        float length = (wide ? 15.0F : 8.5F) * (1.0F + 0.4F * thin);
+        if (burning && power > 0.01F) {
             poseStack.pushPose();
             poseStack.translate(0.5F, lit - base + 0.15F, 0.5F);
-            float width = (wide ? 2.6F : 1.0F) * (1.0F + 1.4F * thin);
-            float length = (wide ? 11.0F : 5.5F) * (1.0F + 0.6F * thin);
-            submitPlume(poseStack, collector, width, length, time, view);
+            // À l'allumage, le dard naît court et étroit, puis s'allonge en quelques dixièmes de seconde.
+            submitPlume(poseStack, collector, width * (0.45F + 0.55F * power), length * power, time, view, 1.0F - 0.85F * thin);
             if (thin < 0.35F) {
                 // Près du sol, l'air presse le jet : des disques de choc brillent en chapelet dans le dard.
-                submitShockDiamonds(poseStack, collector, view, time, width, length, 1.0F - thin / 0.35F);
+                submitShockDiamonds(poseStack, collector, view, time, width, length * power, (1.0F - thin / 0.35F) * power);
             }
             if (thin > 0.02F) {
                 // Plus haut, plus rien ne retient les gaz : ils s'épanouissent en un vaste panache pâle.
-                submitPuffs(poseStack, collector, view, time * 0.6F, 16, width * (0.6F + 2.4F * thin), length * (1.2F + 1.4F * thin), -1.0F,
-                        width * 0.6F, width * (1.4F + 3.0F * thin), width * 0.3F, VACUUM_PLUME, 0.55F * thin);
+                submitPuffs(poseStack, collector, view, time * 0.6F, 16, width * (0.6F + 2.4F * thin), length * (1.2F + 1.4F * thin) * power, -1.0F,
+                        width * 0.6F, width * (1.4F + 3.0F * thin), width * 0.3F, VACUUM_PLUME, 0.55F * thin * power);
+            }
+            poseStack.popPose();
+        }
+        if (sinceDrop >= 0.0F && sinceDrop < IGNITION_DELAY + 10.0F) {
+            poseStack.pushPose();
+            poseStack.translate(0.5F, lit - base + 0.1F, 0.5F);
+            float half = wide ? 1.2F : 0.42F;
+            if (sinceDrop < IGNITION_DELAY + 4.0F) {
+                // Les moteurs d'appoint de l'étage suivant tassent ses ergols au fond des réservoirs avant l'allumage :
+                // deux petits jets, de part et d'autre de la jupe.
+                for (int side = -1; side <= 1; side += 2) {
+                    poseStack.pushPose();
+                    poseStack.translate(side * half, 0.2F, 0.0F);
+                    submitPuffs(poseStack, collector, view, time * 1.4F + side * 11.0F, 7, 0.15F, wide ? 2.2F : 1.2F, -1.0F, 0.18F, 0.5F, 0.0F, FIRE, 0.9F);
+                    poseStack.popPose();
+                }
+            }
+            if (sinceDrop >= IGNITION_DELAY) {
+                // L'allumage : un éclair à la tuyère, aussitôt noyé dans le dard.
+                float flash = 1.0F - (sinceDrop - IGNITION_DELAY) / 10.0F;
+                poseStack.translate(0.0F, -width * 0.6F, 0.0F);
+                submitGlow(poseStack, collector, view, width * (2.2F + 1.6F * (1.0F - flash)), Mth.clamp((int) (235.0F * flash), 0, 255) << 24 | 0xFFF2D0);
             }
             poseStack.popPose();
         }
@@ -695,6 +723,13 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
             // L'interétage part avec l'étage qu'il coiffe.
             to = Math.min(parts.size(), to + 1);
             float age = ages[stage];
+            if (age >= 0.0F && age < SEPARATION_FX_TICKS) {
+                // Le joint entre les deux étages, au sommet de celui qui part : les boulons sautent.
+                poseStack.pushPose();
+                poseStack.translate(0.5F, to - base, 0.5F);
+                submitStaging(poseStack, collector, view, age, wide, stage * 7.3F);
+                poseStack.popPose();
+            }
             if (age < DROP_TICKS) {
                 poseStack.pushPose();
                 if (age >= 0.0F) {
@@ -706,6 +741,7 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
                     poseStack.mulPose(Axis.XP.rotationDegrees(moving * moving * 0.006F));
                     poseStack.mulPose(Axis.ZP.rotationDegrees(moving * 0.12F));
                     poseStack.translate(-0.5F, -middle, -0.5F);
+                    submitSpentStage(poseStack, collector, view, age, time, from - base, to - base, wide);
                 }
                 for (int i = from; i < to; i++) {
                     net.minecraft.world.level.block.state.BlockState part = com.orbitalis.core.registry.ModBlocks.ROCKET.get().defaultBlockState()
@@ -747,6 +783,21 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
             float dz = side.getStepZ() * distance * sign;
             poseStack.pushPose();
             poseStack.translate(dx, -base, dz);
+            if (age >= 0.0F && age < 16.0F) {
+                // Les petits moteurs de séparation, au nez et au pied du booster, crachent vers l'extérieur et l'écartent.
+                for (int end = 0; end < 2; end++) {
+                    poseStack.pushPose();
+                    poseStack.translate(0.5F + side.getStepX() * sign * 0.45F, end == 0 ? 0.6F : height - 0.6F, 0.5F + side.getStepZ() * sign * 0.45F);
+                    if (side.getAxis() == net.minecraft.core.Direction.Axis.X) {
+                        poseStack.mulPose(Axis.ZP.rotationDegrees(90.0F * sign * side.getStepX()));
+                    } else {
+                        poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F * sign * side.getStepZ()));
+                    }
+                    submitPuffs(poseStack, collector, view, time * 1.5F + end * 9.0F + sign * 5.0F, 9, 0.3F, 1.8F, -1.0F, 0.25F, 0.9F, 0.0F, FIRE,
+                            1.0F - age / 16.0F);
+                    poseStack.popPose();
+                }
+            }
             if (age >= 0.0F) {
                 // Les attaches lâchent : le booster s'écarte de la fusée, prend du retard, et bascule vers l'extérieur.
                 float moving = Math.max(0.0F, age - 2.0F);
@@ -791,25 +842,189 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
      * @param time   temps, en ticks : il rythme le vacillement
      */
     static void submitPlume(PoseStack poseStack, SubmitNodeCollector collector, float width, float length, float time, org.joml.Quaternionf view) {
+        submitPlume(poseStack, collector, width, length, time, view, 1.0F);
+    }
+
+    /**
+     * Le même dard, avec un halo plus ou moins fort ({@code halo}, de 0 à 1) : dans l'air, la lumière des gaz s'y diffuse
+     * en une grande lueur ; dans le vide, il n'y a plus rien pour la diffuser, et le halo s'efface presque.
+     */
+    static void submitPlume(PoseStack poseStack, SubmitNodeCollector collector, float width, float length, float time, org.joml.Quaternionf view,
+            float halo) {
+        if (length < 0.05F) {
+            return;
+        }
         submitPuffs(poseStack, collector, view, time, 18, width * 0.5F, length * 1.25F, -1.0F, width * 0.3F, width * 0.75F, 0.0F);
         float reach = length * (1.0F + 0.07F * Mth.sin(time * 1.9F) + 0.05F * Mth.sin(time * 3.7F + 1.0F));
         float half = width * 0.5F * (1.0F + 0.06F * Mth.sin(time * 2.9F + 0.5F));
+        submitFlame(poseStack, collector, half, reach, time * 0.02F, 0xFFFFFFFF);
+        // Le cœur du jet, plus court, presque blanc : la flamme brûle plus fort au sortir de la tuyère.
+        submitFlame(poseStack, collector, half * 0.45F, reach * (0.48F + 0.04F * Mth.sin(time * 4.3F)), time * 0.035F + 0.7F, 0xFFFFF6EA);
+        // Le halo : la lumière des gaz chauds baigne l'air autour de la tuyère, et palpite avec la combustion.
+        poseStack.pushPose();
+        poseStack.translate(0.0F, -Math.min(reach * 0.14F, width * 1.2F), 0.0F);
+        float pulse = 1.0F + 0.1F * Mth.sin(time * 2.1F) + 0.06F * Mth.sin(time * 5.3F);
+        submitGlow(poseStack, collector, view, width * (0.9F + 0.8F * halo) * pulse, Mth.clamp((int) (128.0F * halo), 0, 255) << 24 | 0xFFC27A);
+        submitGlow(poseStack, collector, view, width * 0.8F * pulse, Mth.clamp((int) (176.0F * (0.35F + 0.65F * halo)), 0, 255) << 24 | 0xFFF0D8);
+        poseStack.popPose();
+    }
+
+    /** Trois plans croisés qui portent l'image de la flamme, tournés d'un angle, teintés d'une couleur. */
+    private static void submitFlame(PoseStack poseStack, SubmitNodeCollector collector, float half, float reach, float turn, int color) {
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(PLUME), (pose, buffer) -> {
             for (int plane = 0; plane < 3; plane++) {
-                float angle = plane * Mth.PI / 3.0F + time * 0.02F;
+                float angle = plane * Mth.PI / 3.0F + turn;
                 float dx = Mth.cos(angle) * half;
                 float dz = Mth.sin(angle) * half;
                 float[][] corners = {{-dx, 0.0F, -dz, 0.0F, 0.0F}, {-dx, -reach, -dz, 0.0F, 1.0F}, {dx, -reach, dz, 1.0F, 1.0F}, {dx, 0.0F, dz, 1.0F, 0.0F}};
                 for (int pass = 0; pass < 2; pass++) {
                     for (int k = 0; k < 4; k++) {
                         float[] corner = corners[pass == 0 ? k : 3 - k];
-                        buffer.addVertex(pose, corner[0], corner[1], corner[2]).setColor(0xFFFFFFFF).setUv(corner[3], corner[4])
+                        buffer.addVertex(pose, corner[0], corner[1], corner[2]).setColor(color).setUv(corner[3], corner[4])
                                 .setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT)
                                 .setNormal(pose, 0.0F, 0.0F, 1.0F);
                     }
                 }
             }
         });
+    }
+
+    private static final net.minecraft.resources.Identifier GLOW = com.orbitalis.Orbitalis.id("textures/entity/engine_glow.png");
+
+    /** Une lueur ronde, tournée vers la caméra, à l'origine du repère : {@code size} est son rayon, en blocs. */
+    static void submitGlow(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float size, int argb) {
+        submitBillboard(poseStack, collector, view, GLOW, size, argb);
+    }
+
+    private static void submitBillboard(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view,
+            net.minecraft.resources.Identifier texture, float size, int argb) {
+        if ((argb >>> 24) == 0 || size <= 0.0F) {
+            return;
+        }
+        org.joml.Quaternionf local = poseStack.last().pose().getUnnormalizedRotation(new org.joml.Quaternionf()).normalize().conjugate();
+        org.joml.Vector3f right = local.transform(view.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F))).mul(size);
+        org.joml.Vector3f up = local.transform(view.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F))).mul(size);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(texture), (pose, buffer) -> {
+            float[][] corners = {{-1.0F, -1.0F, 0.0F, 1.0F}, {-1.0F, 1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F, 0.0F}, {1.0F, -1.0F, 1.0F, 1.0F}};
+            for (int pass = 0; pass < 2; pass++) {
+                for (int k = 0; k < 4; k++) {
+                    float[] c = corners[pass == 0 ? k : 3 - k];
+                    buffer.addVertex(pose, right.x * c[0] + up.x * c[1], right.y * c[0] + up.y * c[1], right.z * c[0] + up.z * c[1]).setColor(argb)
+                            .setUv(c[2], c[3]).setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
+                            .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+                }
+            }
+        });
+    }
+
+    /** Délai entre un largage et l'allumage de l'étage suivant, puis durée de sa montée en puissance, en ticks. */
+    private static final float IGNITION_DELAY = 9.0F;
+    private static final float IGNITION_RISE = 8.0F;
+    /** Durée des effets du joint (éclair, gaz, débris), en ticks. */
+    private static final float SEPARATION_FX_TICKS = 40.0F;
+
+    /** De 0 à 1, en douceur, pour {@code t} de 0 à 1. */
+    private static float rise(float t) {
+        t = Mth.clamp(t, 0.0F, 1.0F);
+        return t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Le joint de deux étages, à l'instant du largage : les boulons pyrotechniques sautent dans un éclair, un anneau de
+     * gaz jaillit tout autour et des éclats de l'interétage s'envolent en tournoyant. La fusée, elle, continue
+     * d'accélérer : tout cela reste en arrière.
+     *
+     * @param age  temps écoulé depuis le largage, en ticks
+     * @param seed décale le dessin des éclats d'un étage à l'autre
+     */
+    private static void submitStaging(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float age, boolean wide,
+            float seed) {
+        float radius = wide ? 1.6F : 0.65F;
+        float behind = 0.012F * age * age;
+        poseStack.pushPose();
+        poseStack.translate(0.0F, -behind, 0.0F);
+        if (age < 7.0F) {
+            float flash = 1.0F - age / 7.0F;
+            submitGlow(poseStack, collector, view, radius * (2.0F + 2.5F * (1.0F - flash)), Mth.clamp((int) (250.0F * flash), 0, 255) << 24 | 0xFFF8E8);
+        }
+        if (age < 26.0F) {
+            float fade = 1.0F - age / 26.0F;
+            submitPuffs(poseStack, collector, view, age * 0.45F, 22, radius * 2.6F, 0.8F, -1.0F, 0.5F, radius * 2.4F, radius * 0.9F, VAPOR, fade);
+            submitPuffs(poseStack, collector, view, age * 0.45F + 3.0F, 10, radius * 1.8F, 0.5F, 1.0F, 0.35F, radius * 1.6F, radius * 0.9F, VAPOR,
+                    fade * 0.8F);
+        }
+        // Les éclats : de petits morceaux sombres et des étincelles qui filent en tous sens et tombent en arrière.
+        org.joml.Quaternionf local = poseStack.last().pose().getUnnormalizedRotation(new org.joml.Quaternionf()).normalize().conjugate();
+        org.joml.Vector3f right = local.transform(view.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F)));
+        org.joml.Vector3f up = local.transform(view.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F)));
+        float life = Mth.clamp(age / SEPARATION_FX_TICKS, 0.0F, 1.0F);
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(PUFF), (pose, buffer) -> {
+            for (int i = 0; i < 16; i++) {
+                float turn = seed + i * 2.39996F;
+                float speed = (wide ? 0.16F : 0.1F) * (0.5F + ((i * 7) % 5) / 5.0F);
+                float lift = 0.05F * (((i * 3) % 5) - 2.0F);
+                float out = radius + speed * age;
+                float cx = Mth.cos(turn) * out;
+                float cz = Mth.sin(turn) * out;
+                float cy = lift * age - 0.004F * age * age;
+                boolean spark = i % 3 == 0;
+                float size = spark ? 0.07F : 0.1F + 0.05F * (i % 3);
+                int alpha = (int) (255.0F * (1.0F - life * life));
+                int color = alpha << 24 | (spark ? (age < 12.0F ? 0xFFE8A0 : 0xFF9A40) : (i % 2 == 0 ? 0x3A3F46 : 0xD8DDE2));
+                // Chaque éclat tourne sur lui-même : son carré pivote dans le plan de l'écran.
+                float spin = age * (0.3F + 0.05F * i) + i;
+                float ca = Mth.cos(spin) * size;
+                float sa = Mth.sin(spin) * size;
+                float[][] corners = {{-1.0F, -1.0F, 0.0F, 1.0F}, {-1.0F, 1.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 1.0F, 0.0F}, {1.0F, -1.0F, 1.0F, 1.0F}};
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int k = 0; k < 4; k++) {
+                        float[] c = corners[pass == 0 ? k : 3 - k];
+                        float a = c[0] * ca - c[1] * sa;
+                        float b = c[0] * sa + c[1] * ca;
+                        buffer.addVertex(pose, cx + right.x * a + up.x * b, cy + right.y * a + up.y * b, cz + right.z * a + up.z * b)
+                                .setColor(color).setUv(0.5F, 0.5F).setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY)
+                                .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+                    }
+                }
+            }
+        });
+        poseStack.popPose();
+    }
+
+    /**
+     * L'étage largué, qui s'éloigne : ses rétrofusées, au sommet, crachent vers l'avant pour le freiner ; sa tuyère,
+     * coupée, rougeoie encore ; ses réservoirs dégazent en longs filets blancs.
+     *
+     * @param bottom rang de son pied, et {@code top} de son sommet, dans le repère de la fusée
+     */
+    private static void submitSpentStage(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float age, float time,
+            float bottom, float top, boolean wide) {
+        float radius = wide ? 1.3F : 0.45F;
+        if (age > 1.0F && age < 24.0F) {
+            float fade = Math.min(1.0F, (age - 1.0F) / 3.0F) * (1.0F - Math.max(0.0F, age - 14.0F) / 10.0F);
+            for (int k = 0; k < 4; k++) {
+                float angle = Mth.HALF_PI * k + Mth.PI / 4.0F;
+                poseStack.pushPose();
+                poseStack.translate(0.5F + Mth.cos(angle) * radius, top - 0.4F, 0.5F + Mth.sin(angle) * radius);
+                submitPuffs(poseStack, collector, view, time * 1.3F + k * 6.0F, 8, 0.2F, wide ? 3.0F : 1.8F, 1.0F, 0.2F, 0.7F, 0.0F, FIRE, fade);
+                poseStack.popPose();
+            }
+        }
+        if (age < 36.0F) {
+            poseStack.pushPose();
+            poseStack.translate(0.5F, bottom + 0.15F, 0.5F);
+            float cool = 1.0F - age / 36.0F;
+            submitGlow(poseStack, collector, view, radius * 1.6F, Mth.clamp((int) (170.0F * cool * cool), 0, 255) << 24 | 0xFF8A3A);
+            submitPuffs(poseStack, collector, view, time, 6, 0.4F, 1.6F, -1.0F, 0.4F, 0.8F, 0.0F, FIRE, cool * 0.8F);
+            poseStack.popPose();
+        }
+        if (age > 18.0F && age < 150.0F) {
+            poseStack.pushPose();
+            poseStack.translate(0.5F, top - 1.0F, 0.5F);
+            float vent = Math.min(1.0F, (age - 18.0F) / 10.0F) * (1.0F - (age - 18.0F) / 132.0F);
+            submitPuffs(poseStack, collector, view, time * 0.5F, 8, radius * 2.0F, 1.6F, 1.0F, 0.3F, 1.2F, radius, VAPOR, 0.55F * vent);
+            poseStack.popPose();
+        }
     }
 
     private static final net.minecraft.resources.Identifier PUFF = com.orbitalis.Orbitalis.id("textures/entity/exhaust_puff.png");
@@ -918,7 +1133,7 @@ public class CapsuleRenderer extends EntityRenderer<CapsuleEntity, CapsuleRender
     /** Couleurs d'une bouffée au fil de sa vie : la flamme, la brume blanche, le panache pâle du vide. */
     static final int[] FIRE = {0xFFF6DC, 0xFFC850, 0xFF7A28, 0xB8381C};
     static final int[] VAPOR = {0xFFFFFF, 0xF2F6FA, 0xE2E8EE, 0xC8D0D8};
-    static final int[] VACUUM_PLUME = {0xFFF4E0, 0xFFE2B8, 0xF2C8A0, 0xC8A088};
+    static final int[] VACUUM_PLUME = {0xFFF6EA, 0xF6EEE6, 0xE6E6EE, 0xCDD3E0};
 
     /** Les mêmes bouffées, avec ces couleurs et cette opacité (de 0 à 1). */
     static void submitPuffs(PoseStack poseStack, SubmitNodeCollector collector, org.joml.Quaternionf view, float time, int count, float spread,

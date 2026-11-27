@@ -26,7 +26,17 @@ import net.minecraft.world.item.ItemStack;
  * la hauteur, les modules rangés par pièce : pour chacun, son état en clair et le bouton qui le fixe ou le retire. Au
  * pied de la liste, ce que fait le module survolé (ou, sans survol, comment se servir de l'établi).
  */
-public class SuitWorkbenchScreen extends AbstractContainerScreen<SuitWorkbenchMenu> {
+public class SuitWorkbenchScreen extends AbstractContainerScreen<SuitWorkbenchMenu> implements Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int WIDTH = 420;
     private static final int HEIGHT = 248;
     /** La carte de la combinaison, en haut à gauche. */

@@ -35,7 +35,17 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  * <p>
  * Tout se lit dans le monde, côté client : l'écran suit la construction à mesure, sans rien demander au serveur.
  */
-public class ShipyardScreen extends Screen implements BlockScreen {
+public class ShipyardScreen extends Screen implements BlockScreen, Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int WIDTH = 420;
     private static final int HEIGHT = 250;
     private static final int LINE = 11;

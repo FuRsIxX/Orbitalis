@@ -21,7 +21,17 @@ import net.minecraft.network.chat.Component;
  * À droite, la fusée posée dessus : ce qu'elle peut atteindre, sa masse, sa hauteur, le delta-v de chaque étage
  * et le chargement de ses ergols. L'écran montre l'état relevé à son ouverture.
  */
-public class LaunchPadScreen extends Screen implements BlockScreen {
+public class LaunchPadScreen extends Screen implements BlockScreen, Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int COLOR_TEXT = Ui.TEXT;
     private static final int COLOR_MUTED = Ui.MUTED;
     private static final int COLOR_OK = Ui.OK;

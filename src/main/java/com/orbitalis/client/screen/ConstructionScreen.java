@@ -35,7 +35,17 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
  * raccords de ravitaillement qui manquent et la charge utile à bord. Deux boutons posent, avec ce que le joueur a sur
  * lui, la couche suivante ou tout ce qu'il peut.
  */
-public class ConstructionScreen extends Screen implements BlockScreen {
+public class ConstructionScreen extends Screen implements BlockScreen, Ui.Sized {
+    @Override
+    public int designWidth() {
+        return WIDTH;
+    }
+
+    @Override
+    public int designHeight() {
+        return HEIGHT;
+    }
+
     private static final int WIDTH = 420;
     private static final int HEIGHT = 236;
     private static final int LINE = 11;

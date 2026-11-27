@@ -56,6 +56,13 @@ public abstract class MachineScreen<T extends MachineMenu> extends AbstractConta
     private static final int STATUS_RIGHT = 146;
     private static final int STATUS_Y = 58;
 
+    // La palette sombre des fenêtres de machine (voir les images de textures/gui) : contour, face, reliefs, creux.
+    private static final int LINE = 0xFF232A33;
+    private static final int FACE = 0xFF10151B;
+    private static final int LIGHT = 0xFF2E3742;
+    private static final int DARK = 0xFF080A0E;
+    private static final int WELL = 0xFF171D25;
+
     private final Identifier texture;
     /** Vrai si le bandeau n'a pas tout montré (état coupé ou détail effacé) : tout s'affiche alors au survol. */
     private boolean statusCut;
@@ -75,7 +82,10 @@ public abstract class MachineScreen<T extends MachineMenu> extends AbstractConta
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractBackground(graphics, mouseX, mouseY, partialTick);
+        // La fenêtre, dans la palette sombre des écrans du mod : une ombre portée, et un liseré d'accent en haut.
+        Ui.shadow(graphics, leftPos, topPos, imageWidth, imageHeight);
         blitPart(graphics, 0, 0, 0, 0, imageWidth, imageHeight);
+        graphics.fill(leftPos + 10, topPos, leftPos + 32, topPos + 1, Ui.ACCENT);
 
         // Jauge d'énergie : elle se remplit de bas en haut.
         int capacity = menu.getEnergyCapacity();
@@ -98,20 +108,20 @@ public abstract class MachineScreen<T extends MachineMenu> extends AbstractConta
     private void extractOverclockTab(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = leftPos + TAB_X;
         int y = topPos + TAB_Y;
-        // Contour noir aux coins arrondis, ouvert du côté de la fenêtre, puis le relief clair en haut et sombre en bas.
-        graphics.fill(x + 1, y, x + TAB_W, y + 1, 0xFF000000);
-        graphics.fill(x + 1, y + TAB_H - 1, x + TAB_W, y + TAB_H, 0xFF000000);
-        graphics.fill(x, y + 1, x + 1, y + TAB_H - 1, 0xFF000000);
-        graphics.fill(x + 1, y + 1, x + TAB_W, y + TAB_H - 1, 0xFFC6C6C6);
-        graphics.fill(x + 1, y + 1, x + TAB_W, y + 3, 0xFFFFFFFF);
-        graphics.fill(x + 1, y + 1, x + 3, y + TAB_H - 2, 0xFFFFFFFF);
-        graphics.fill(x + 3, y + TAB_H - 3, x + TAB_W, y + TAB_H - 1, 0xFF555555);
+        // Contour aux coins arrondis, ouvert du côté de la fenêtre, puis le relief clair en haut et sombre en bas.
+        graphics.fill(x + 1, y, x + TAB_W, y + 1, LINE);
+        graphics.fill(x + 1, y + TAB_H - 1, x + TAB_W, y + TAB_H, LINE);
+        graphics.fill(x, y + 1, x + 1, y + TAB_H - 1, LINE);
+        graphics.fill(x + 1, y + 1, x + TAB_W, y + TAB_H - 1, FACE);
+        graphics.fill(x + 1, y + 1, x + TAB_W, y + 3, LIGHT);
+        graphics.fill(x + 1, y + 1, x + 3, y + TAB_H - 2, LIGHT);
+        graphics.fill(x + 3, y + TAB_H - 3, x + TAB_W, y + TAB_H - 1, DARK);
         // Le creux de l'emplacement, comme ceux de la fenêtre.
         int sx = leftPos + MachineMenu.UPGRADE_X - 1;
         int sy = topPos + MachineMenu.UPGRADE_Y - 1;
-        graphics.fill(sx, sy, sx + 18, sy + 18, 0xFFFFFFFF);
-        graphics.fill(sx, sy, sx + 17, sy + 17, 0xFF373737);
-        graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0xFF8B8B8B);
+        graphics.fill(sx, sy, sx + 18, sy + 18, LIGHT);
+        graphics.fill(sx, sy, sx + 17, sy + 17, 0xFF07090C);
+        graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, WELL);
 
         extractSpeedButton(graphics, overSpeed(mouseX, mouseY));
     }
@@ -125,16 +135,17 @@ public abstract class MachineScreen<T extends MachineMenu> extends AbstractConta
         int y = topPos + SPEED_Y;
         int speed = menu.getSpeed();
         boolean enabled = menu.getMaxSpeed() > 1;
-        graphics.fill(x, y, x + SPEED_W, y + SPEED_H, 0xFF000000);
+        float hover = Ui.tween(Ui.key(3, x, y, SPEED_W, SPEED_H), hovered && enabled ? 1.0F : 0.0F, 0.0F, 16.0F);
+        graphics.fill(x, y, x + SPEED_W, y + SPEED_H, LINE);
         if (enabled) {
-            graphics.fill(x + 1, y + 1, x + SPEED_W - 1, y + SPEED_H - 1, 0xFFFFFFFF);
-            graphics.fill(x + 2, y + 2, x + SPEED_W - 1, y + SPEED_H - 1, 0xFF555555);
-            graphics.fill(x + 2, y + 2, x + SPEED_W - 2, y + SPEED_H - 2, hovered ? 0xFFA9B4C8 : 0xFF8B8B8B);
+            graphics.fill(x + 1, y + 1, x + SPEED_W - 1, y + SPEED_H - 1, LIGHT);
+            graphics.fill(x + 2, y + 2, x + SPEED_W - 1, y + SPEED_H - 1, DARK);
+            graphics.fill(x + 2, y + 2, x + SPEED_W - 2, y + SPEED_H - 2, Ui.mix(WELL, 0xFF2A3A4C, hover));
         } else {
-            graphics.fill(x + 1, y + 1, x + SPEED_W - 1, y + SPEED_H - 1, 0xFFA6A6A6);
+            graphics.fill(x + 1, y + 1, x + SPEED_W - 1, y + SPEED_H - 1, FACE);
         }
         String label = "×" + speed;
-        int color = !enabled ? 0xFF7A7A7A : speed >= 8 ? 0xFFFF7A6A : speed > 1 ? 0xFFFFD45A : 0xFFFFFFFF;
+        int color = !enabled ? Ui.DIM : speed >= 8 ? 0xFFFF7A6A : speed > 1 ? 0xFFFFD45A : 0xFFFFFFFF;
         // Le chiffre et son ombre font 12 pixels sur 8 : un pixel d'air de chaque côté dans la face, et une ligne en haut
         // comme en bas. Éteint, il garde son ombre, comme les boutons désactivés du jeu, pour rester centré.
         graphics.text(font, label, x + (SPEED_W - font.width(label) + 1) / 2, y + 3, color, true);
@@ -194,7 +205,10 @@ public abstract class MachineScreen<T extends MachineMenu> extends AbstractConta
 
     @Override
     protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        super.extractLabels(graphics, mouseX, mouseY);
+        // Le titre en clair, l'inventaire en petites capitales grises, sur le fond sombre de la fenêtre.
+        graphics.text(font, Ui.fit(font, title.getString(), imageWidth - 16), Math.max(8, (imageWidth - Math.min(font.width(title), imageWidth - 16)) / 2),
+                titleLabelY, Ui.TEXT, false);
+        Ui.heading(graphics, font, playerInventoryTitle, inventoryLabelX, inventoryLabelY);
         // L'état et le détail partagent le bandeau, sans jamais se chevaucher. L'état passe d'abord : s'ils ne tiennent
         // pas ensemble, le détail s'efface (il reste au survol du bandeau), et l'état n'est coupé qu'en dernier recours.
         Component detail = getStatusDetail();

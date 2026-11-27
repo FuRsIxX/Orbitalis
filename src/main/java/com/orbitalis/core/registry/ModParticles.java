@@ -46,6 +46,10 @@ public final class ModParticles {
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> HEAT_HAZE = register("heat_haze", false);
     /** Éclair d'allumage : une grande lueur brève au pied de la fusée. */
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> LAUNCH_FLASH = register("launch_flash", true);
+    /** Volutes du décollage : d'énormes boules de vapeur et de gaz qui roulent, montent en colonne et s'étalent. */
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> LAUNCH_BILLOW = register("launch_billow", true);
+    /** Les mêmes, nées sous les tuyères, dorées par les flammes. */
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> LAUNCH_BILLOW_LIT = register("launch_billow_lit", true);
 
     // Accidents : voir BreakupFx. Les mêmes images que le feu du carneau, la fumée et la vapeur de lancement, mais
     // en bien plus gros : ce sont les boules de feu et le champignon d'une fusée qui éclate.

@@ -293,8 +293,6 @@ public class LaunchTableBlockEntity extends BlockEntity {
     /** Écart au-dessous duquel le pilotage ne coûte rien, en degrés, et vitesse que la fusée peut perdre sans manquer sa destination, en m/s. */
     private static final double FREE_ANGLE = 7.0;
     private static final double LOSS_GRACE = 400.0;
-    /** Part de l'inclinaison de la vraie trajectoire que suit la consigne : en fin de vol, le nez reste à 35° au moins. */
-    private static final double LEAN = 0.61;
     /** Fatigue que coûte à la structure chaque tick passé à heurter un bloc. */
     private static final int COLLISION_STRESS = 20;
     /** Hors de l'air dense : écart au-delà duquel la poussée, de travers, plie la fusée. */
@@ -1494,23 +1492,11 @@ public class LaunchTableBlockEntity extends BlockEntity {
             clientFairingSeen = false;
         }
         if (phase == Phase.FLIGHT && hasRocket()) {
+            // L'ordinateur de bord suit exactement la trajectoire : on la relit ici, tick après tick.
             long flown = Math.min(phaseTicks(), flightTicks());
-            boolean redo = flown < clientMotionTicks;
-            if (redo) {
-                clientMotion.reset();
-                clientMotionTicks = 0;
-            }
-            clientMotionLast.copy(clientMotion);
-            RocketAttitude guide = new RocketAttitude();
-            guide.reset(trenchDirection);
-            while (clientMotionTicks < flown) {
-                if (redo && clientMotionTicks == flown - 1) {
-                    // Calcul refait depuis le décollage : l'image d'avant est celle du tick d'avant, pas le sol.
-                    clientMotionLast.copy(clientMotion);
-                }
-                org.joml.Vector3d course = guide.course(targetPitch(++clientMotionTicks / (double) flightTicks()));
-                clientMotion.step(course, enginesOut(clientMotionTicks) ? 0.0 : 1.0);
-            }
+            clientMotionLast.place(pathOffset(Math.max(0, flown - 1)));
+            clientMotion.place(pathOffset(flown));
+            clientMotionTicks = flown;
         } else if (clientMotionTicks != 0) {
             clientMotion.reset();
             clientMotionLast.reset();
@@ -3522,22 +3508,38 @@ public class LaunchTableBlockEntity extends BlockEntity {
         return targetPitch(flightProgress());
     }
 
-    /** Assiette à tenir à un avancement donné du vol (de 0 à 1) : les clients s'en servent pour leur tableau de bord. */
+    /**
+     * Assiette à tenir à un avancement donné du vol (de 0 à 1) : la pente de la trajectoire à cet instant, pour que le
+     * nez reste dans l'axe de la vitesse, comme sur un vrai lanceur en virage gravitationnel. Les clients s'en servent
+     * pour leur tableau de bord et pour dessiner les fusées sans équipage.
+     */
     public double targetPitch(double progress) {
-        FlightSimulation flight = FlightProfile.flight(rocketStats());
-        // La pente de la trajectoire calculée, là où en est le vol calculé à cet instant du jeu.
-        double at = FlightProfile.simProgress(rocketStats(), progress);
-        double before = Math.max(0.0, at - 0.01);
-        double after = Math.min(1.0, at + 0.01);
-        double climb = flight.altitude(after) - flight.altitude(before);
-        double along = flight.downrange(after) - flight.downrange(before);
-        double path = Math.abs(climb) + Math.abs(along) < 1.0 ? 90.0 : Math.clamp(Math.toDegrees(Math.atan2(climb, along)), 0.0, 90.0);
-        // La fusée monte d'abord droit, le temps de dégager sa tour ; elle ne bascule vers sa trajectoire qu'ensuite,
-        // progressivement.
-        double clear = Math.clamp((progress * flightTicks() - clearTicks()) / PITCH_OVER_TICKS, 0.0, 1.0);
-        // La consigne ne se couche pas autant que la vraie trajectoire : à l'échelle du jeu, une fusée presque à
-        // plat ne monterait plus. Elle garde une bonne part de son inclinaison jusqu'au bout.
-        return 90.0 + (path - 90.0) * LEAN * clear * clear * (3.0 - 2.0 * clear);
+        double tick = progress * flightTicks();
+        org.joml.Vector3d before = pathOffset(Math.max(0.0, tick - 2.0));
+        org.joml.Vector3d after = pathOffset(tick + 2.0);
+        double climb = after.y - before.y;
+        double along = Math.hypot(after.x - before.x, after.z - before.z);
+        return climb + along < 1.0E-6 ? 90.0 : Math.clamp(Math.toDegrees(Math.atan2(climb, along)), 0.0, 90.0);
+    }
+
+    /**
+     * La trajectoire de la fusée dans le monde, à ce tick de vol (fractionnaire entre deux ticks) : son déplacement
+     * depuis sa table, en blocs. Sa hauteur monte comme {@code ASCENT_RATE × t²}, celle que disent les écrans (voir
+     * {@link FlightProfile}) ; sa course au sol, à chaque hauteur, est celle du vol calculé, un vrai virage
+     * gravitationnel à l'échelle du monde (voir {@link FlightProfile#downrangeAtHeight}). Elle monte donc droit au
+     * départ, puis s'incline en un arc régulier dans le sens du tir. Tant qu'elle n'a pas dégagé sa tour, elle ne
+     * s'écarte pas de la verticale : la courbe s'amorce ensuite, en douceur.
+     */
+    public org.joml.Vector3d pathOffset(double tick) {
+        if (!hasRocket() || tick <= 0.0) {
+            return new org.joml.Vector3d();
+        }
+        double seconds = tick / 20.0;
+        double height = ASCENT_RATE * seconds * seconds;
+        double along = FlightProfile.downrangeAtHeight(rocketStats(), height) - FlightProfile.downrangeAtHeight(rocketStats(), 0.0);
+        double clear = Math.clamp((tick - clearTicks()) / PITCH_OVER_TICKS, 0.0, 1.0);
+        along *= clear * clear * (3.0 - 2.0 * clear);
+        return new org.joml.Vector3d(trenchDirection.getStepX() * along, height, trenchDirection.getStepZ() * along);
     }
 
     /**
@@ -3848,20 +3850,13 @@ public class LaunchTableBlockEntity extends BlockEntity {
     /** La montée que ferait la fusée si elle suivait exactement sa consigne, du décollage à la fin de la poussée. */
     private float[] computeIdealPath() {
         int ticks = flightTicks();
-        RocketAttitude guide = new RocketAttitude();
-        guide.reset(trenchDirection);
-        RocketMotion sim = new RocketMotion();
         float[] out = new float[(ticks / PATH_STRIDE + 1) * 3];
-        for (int t = 1; t <= ticks; t++) {
-            org.joml.Vector3d course = guide.course(targetPitch(t / (double) ticks));
-            sim.step(course, enginesOut(t) ? 0.0 : 1.0);
-            if (t % PATH_STRIDE == 0) {
-                int k = t / PATH_STRIDE * 3;
-                org.joml.Vector3d offset = sim.offset();
-                out[k] = (float) offset.x;
-                out[k + 1] = (float) offset.y;
-                out[k + 2] = (float) offset.z;
-            }
+        for (int t = PATH_STRIDE; t <= ticks; t += PATH_STRIDE) {
+            int k = t / PATH_STRIDE * 3;
+            org.joml.Vector3d offset = pathOffset(t);
+            out[k] = (float) offset.x;
+            out[k + 1] = (float) offset.y;
+            out[k + 2] = (float) offset.z;
         }
         return out;
     }
@@ -3898,12 +3893,17 @@ public class LaunchTableBlockEntity extends BlockEntity {
      * @return vrai si la fusée est perdue
      */
     private boolean tickGuidance(ServerLevel level) {
-        // Le pilote qui tient la fusée à l'écran (voir pilotManually) suit les anneaux de la trajectoire idéale.
+        // Le pilote qui tient la fusée à l'écran (voir pilotManually) suit la traînée de la trajectoire idéale.
         boolean free = manualPilot && !autoSequence;
         boolean manual = free || piloted && !autoSequence && assist < 2;
+        // Une cabine sans pilote reste à la verticale de son pas de tir : personne n'est à bord pour garder en mémoire
+        // le monde qu'elle survolerait, et elle s'y figerait. Elle monte donc droit, et se tient droite.
+        CapsuleEntity riding = carriesCabin() ? crewCapsule() : null;
+        boolean crewless = carriesCabin() && !(riding != null && riding.getFirstPassenger() instanceof net.minecraft.world.entity.player.Player);
         // L'ordinateur de bord suit la trajectoire dans le sens du tir. Un pilote, lui, choisit son cap : on ne
         // lui demande que l'inclinaison.
-        org.joml.Vector3d course = manual ? attitude.courseAlongNose(targetPitch()) : attitude.course(targetPitch());
+        org.joml.Vector3d course = crewless ? new org.joml.Vector3d(0.0, 1.0, 0.0)
+                : manual ? attitude.courseAlongNose(targetPitch()) : attitude.course(targetPitch());
         if (!manual) {
             attitude.follow(qteDrift == 0.0 ? course : drifted(course));
         } else if (free) {
@@ -3916,19 +3916,16 @@ public class LaunchTableBlockEntity extends BlockEntity {
         }
         piloted = false;
         pitchInput = yawInput = rollInput = 0;
-        // La poussée part dans l'axe : elle emmène la fusée là où pointe son nez.
-        // Une cabine sans pilote reste à la verticale de son pas de tir : personne n'est à bord pour garder en
-        // mémoire le monde qu'elle survolerait, et elle s'y figerait.
+        // La fusée avance le long de sa trajectoire, dans l'axe de son nez : sur la trajectoire, elle la suit ; de
+        // travers, elle s'en écarte. Entre deux étages, moteurs coupés, elle continue sur son élan.
         org.joml.Vector3d nose = attitude.nose();
-        CapsuleEntity riding = carriesCabin() ? crewCapsule() : null;
-        if (carriesCabin() && !(riding != null && riding.getFirstPassenger() instanceof net.minecraft.world.entity.player.Player)) {
-            nose = new org.joml.Vector3d(0.0, nose.y, 0.0);
-        }
-        // Entre deux étages, moteurs coupés, rien ne pousse : la fusée continue sur son élan.
         boolean coasting = enginesOut(timer);
         boolean maxQ = inMaxQ();
         tickThrottle(level, maxQ);
-        motion.step(nose, coasting ? 0.0 : throttle);
+        org.joml.Vector3d from = pathOffset(Math.max(0, timer - 1));
+        org.joml.Vector3d to = pathOffset(timer);
+        org.joml.Vector3d step = crewless ? new org.joml.Vector3d(0.0, to.y - from.y, 0.0) : new org.joml.Vector3d(to).sub(from);
+        motion.glide(step, crewless ? new org.joml.Vector3d(0.0, 1.0, 0.0) : attitude.course(targetPitch()), nose);
         org.joml.Vector3d ideal = free ? idealOffset(timer) : null;
         deviation = ideal == null ? 0.0 : motion.offset().distance(ideal);
         double error = attitude.errorTo(course);

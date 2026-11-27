@@ -153,6 +153,74 @@ public final class FlightProfile {
         return table;
     }
 
+    /** Part de la course au sol du vol calculé que garde la trajectoire dans le monde (voir {@link #downrangeAtHeight}). */
+    public static final double GROUND_SCALE = 0.6;
+    /** Pas, en blocs de hauteur, de la table du chemin dans le monde, et hauteur qu'elle couvre. */
+    private static final double PATH_STEP = 2.0;
+    private static final double PATH_HEIGHT = 2_400.0;
+    private static final java.util.Map<FlightSimulation, double[]> PATHS = new java.util.WeakHashMap<>();
+
+    /**
+     * La forme de la trajectoire dans le monde : à quelle distance du pas de tir, le long du tir, passe la fusée quand
+     * elle est à cette hauteur, en blocs. C'est celle du vol calculé, à l'échelle du monde (16 blocs par km au sol
+     * comme en altitude) : un vrai virage gravitationnel. La fusée monte d'abord presque droit, puis sa course se
+     * couche d'elle-même, en un arc régulier, à mesure que la pesanteur l'infléchit et qu'elle prend de la vitesse
+     * horizontale. Une fusée-sonde, qui ne vise pas l'orbite, monte droit. Au-delà du sommet du vol calculé, l'arc se
+     * prolonge selon sa dernière pente.
+     * <p>
+     * La course au sol est ramenée à {@link #GROUND_SCALE} de sa longueur : à l'échelle exacte, une fusée habitée
+     * filerait à plus de cent blocs par seconde au-dessus du monde avant de passer dans l'espace, plus vite que le
+     * serveur ne peut le charger sous son équipage. L'arc garde sa forme, un peu plus redressé.
+     */
+    public static synchronized double downrangeAtHeight(RocketStats stats, double height) {
+        FlightSimulation flight = flight(stats);
+        double[] path = PATHS.get(flight);
+        if (path == null) {
+            path = path(flight);
+            PATHS.put(flight, path);
+        }
+        double at = Math.max(0.0, height) / PATH_STEP;
+        int index = (int) Math.floor(at);
+        if (index >= path.length - 1) {
+            double slope = path[path.length - 1] - path[path.length - 2];
+            return path[path.length - 1] + slope * (at - (path.length - 1));
+        }
+        return path[index] + (path[index + 1] - path[index]) * (at - index);
+    }
+
+    private static double[] path(FlightSimulation flight) {
+        int count = (int) (PATH_HEIGHT / PATH_STEP) + 1;
+        double[] path = new double[count];
+        int samples = 4000;
+        double lastHeight = 0.0;
+        double lastAlong = 0.0;
+        int filled = 0;
+        double peak = 0.0;
+        for (int k = 0; k <= samples && filled < count; k++) {
+            double progress = k / (double) samples;
+            double height = flight.altitude(progress) / 1000.0 * BLOCKS_PER_KM;
+            double along = flight.downrange(progress) / 1000.0 * BLOCKS_PER_KM * GROUND_SCALE;
+            if (height < peak) {
+                // Le sommet d'un vol qui retombe : la suite de la table prolonge la montée.
+                break;
+            }
+            peak = height;
+            while (filled < count && filled * PATH_STEP <= height) {
+                double wanted = filled * PATH_STEP;
+                double part = height > lastHeight ? (wanted - lastHeight) / (height - lastHeight) : 1.0;
+                path[filled++] = lastAlong + (along - lastAlong) * Math.clamp(part, 0.0, 1.0);
+            }
+            lastHeight = height;
+            lastAlong = along;
+        }
+        // Au-delà de ce que le vol calculé a atteint : la dernière pente.
+        double slope = filled >= 2 ? path[filled - 1] - path[filled - 2] : 0.0;
+        for (int k = Math.max(1, filled); k < count; k++) {
+            path[k] = path[k - 1] + slope;
+        }
+        return path;
+    }
+
     /**
      * Où en est le vol calculé (de 0 à 1) pour un avancement du vol en jeu (de 0 à 1) : voir {@link #warp}.
      */

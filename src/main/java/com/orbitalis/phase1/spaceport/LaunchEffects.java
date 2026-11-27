@@ -140,6 +140,24 @@ final class LaunchEffects {
         if (reached(ticks, seconds(IGNITION_AT))) {
             // Le grondement des moteurs est une boucle que le client tient tant qu'ils brûlent (voir EngineSound).
             far(ModParticles.LAUNCH_FLASH.get(), x, y + 0.6, z, 0.0, 0.0, 0.0);
+            far(ModParticles.LAUNCH_FLASH.get(), x + dx * radius * 0.6, y + 0.2, z + dz * radius * 0.6, 0.0, 0.0, 0.0);
+            // Le premier souffle chasse d'un coup la vapeur du déluge hors du tablier.
+            for (int i = 0; i < amount(26 * power); i++) {
+                double angle = random.nextDouble() * Math.PI * 2;
+                double speed = 0.45 + random.nextDouble() * 0.5;
+                far(ModParticles.LAUNCH_BILLOW_LIT.get(), x + Math.cos(angle) * (half + 0.4), y + 0.2, z + Math.sin(angle) * (half + 0.4),
+                        Math.cos(angle) * speed, 0.05 + random.nextDouble() * 0.08, Math.sin(angle) * speed);
+            }
+        }
+        if (table.requiredFuel().hydrogen() > 0 && remaining < IGNITION_AT + 1.5F && remaining > IGNITION_AT - 0.3F) {
+            // Fusée à hydrogène : juste avant l'allumage, des allumeurs crachent des gerbes d'étincelles sous les tuyères,
+            // pour brûler l'hydrogène qui s'en échappe avant qu'il ne s'accumule.
+            for (int i = 0; i < 4; i++) {
+                double angle = random.nextDouble() * Math.PI * 2;
+                double speed = 0.25 + random.nextDouble() * 0.35;
+                near(ModParticles.SPARK.get(), x + Math.cos(angle) * half * 0.6, y + 0.3, z + Math.sin(angle) * half * 0.6,
+                        Math.cos(angle) * speed, 0.05 + random.nextDouble() * 0.2, Math.sin(angle) * speed);
+            }
         }
 
         if (liquid) {
@@ -195,6 +213,18 @@ final class LaunchEffects {
             // Décollage : deux éclairs, sous la fusée et à la bouche du carneau.
             far(ModParticles.LAUNCH_FLASH.get(), x, y + 0.6, z, 0.0, 0.0, 0.0);
             far(ModParticles.LAUNCH_FLASH.get(), x + dx * radius, y, z + dz * radius, 0.0, 0.0, 0.0);
+            liftoff(table);
+        }
+        if (seconds < 6.0F && table.isLiquid() && table.requiredFuel().oxygen() > 0) {
+            // Le givre des réservoirs d'oxygène liquide se détache sous les secousses et tombe en plaques le long de la coque.
+            float ice = 1.0F - seconds / 6.0F;
+            net.minecraft.world.phys.Vec3 drift = table.renderDrift(0.0F);
+            int height = Math.max(1, table.rocketHeight());
+            for (int i = 0; i < amount(3.0 * ice); i++) {
+                double angle = random.nextDouble() * Math.PI * 2;
+                near(ParticleTypes.SNOWFLAKE, x + drift.x + Math.cos(angle) * (half + 0.15), y + ascent + 1.0 + random.nextDouble() * height * 0.85,
+                        z + drift.z + Math.sin(angle) * (half + 0.15), Math.cos(angle) * 0.06, -0.08, Math.sin(angle) * 0.06);
+            }
         }
         // Les flammes d'une fusée habitée sont l'affaire de sa capsule, qui la suit partout.
         if (ascent < LaunchTableBlockEntity.ASCENT_LIMIT && !table.carriesCabin() && !table.enginesOut()) {
@@ -209,6 +239,37 @@ final class LaunchEffects {
             blast(ground, true);
         } else {
             aftermath(Math.max(0.3F, 1.0F - (seconds - 7.0F) / 18.0F));
+        }
+    }
+
+    /**
+     * L'instant du décollage : la pression des moteurs chasse d'un coup l'air et la vapeur, en un anneau qui file au ras
+     * du tablier ; les attaches qui retenaient la fusée s'ouvrent dans des bouffées de vapeur, et les ombilicaux qui
+     * restaient branchés se détachent dans des jets froids.
+     */
+    private void liftoff(LaunchTableBlockEntity table) {
+        int ring = amount(56 * power);
+        for (int i = 0; i < ring; i++) {
+            double angle = Math.PI * 2 * i / Math.max(1, ring) + spread(0.05);
+            double speed = 0.9 + random.nextDouble() * 0.5;
+            far(ModParticles.LAUNCH_STEAM.get(), x + Math.cos(angle) * (half + 0.6), y + 0.15, z + Math.sin(angle) * (half + 0.6),
+                    Math.cos(angle) * speed, 0.02, Math.sin(angle) * speed);
+        }
+        for (int k = 0; k < 4; k++) {
+            double angle = Math.PI / 4 + Math.PI / 2 * k;
+            for (int i = 0; i < 6; i++) {
+                far(ModParticles.VAPOR.get(), x + Math.cos(angle) * (half + 0.35), y + 0.3, z + Math.sin(angle) * (half + 0.35),
+                        Math.cos(angle) * 0.12 + spread(0.04), 0.06 + random.nextDouble() * 0.06, Math.sin(angle) * 0.12 + spread(0.04));
+            }
+        }
+        if (table.isLiquid()) {
+            int height = Math.max(1, table.rocketHeight());
+            for (int i = 0; i < 14; i++) {
+                double angle = random.nextDouble() * Math.PI * 2;
+                double h = y + 1.0 + height * (0.35 + random.nextDouble() * 0.55);
+                near(ModParticles.CRYO_MIST.get(), x + Math.cos(angle) * (half + 0.1), h, z + Math.sin(angle) * (half + 0.1),
+                        Math.cos(angle) * 0.16, -0.02, Math.sin(angle) * 0.16);
+            }
         }
     }
 
@@ -360,9 +421,29 @@ final class LaunchEffects {
         for (int i = 0; i < ring; i++) {
             double angle = random.nextDouble() * Math.PI * 2;
             double speed = 0.18 + random.nextDouble() * 0.4;
-            ParticleOptions cloud = i % 4 == 0 ? ModParticles.LAUNCH_STEAM.get() : ModParticles.LAUNCH_SMOKE.get();
+            // Surtout de la vapeur blanche (l'eau du déluge) ; un peu de fumée dorée par les flammes.
+            ParticleOptions cloud = i % 3 == 0 ? ModParticles.LAUNCH_SMOKE.get() : ModParticles.LAUNCH_STEAM.get();
             far(cloud, x + Math.cos(angle) * (half + 0.3), y + 0.2 + random.nextDouble() * 0.6, z + Math.sin(angle) * (half + 0.3),
                     Math.cos(angle) * speed, 0.02 + random.nextDouble() * 0.09, Math.sin(angle) * speed);
+        }
+        // Les volutes : la vapeur du déluge, vaporisée par les gaz, roule hors du tablier en énormes boules qui montent en
+        // colonne autour de la fusée et s'étalent ; celles qui naissent sous les tuyères sont dorées par les flammes.
+        int billows = amount((liftoff ? 4.5 : 2.2) * strength * power);
+        for (int i = 0; i < billows; i++) {
+            double angle = random.nextDouble() * Math.PI * 2;
+            double distance = half + 0.4 + random.nextDouble() * radius * 0.5;
+            double speed = (liftoff ? 0.3 : 0.18) + random.nextDouble() * 0.4;
+            far(random.nextFloat() < 0.4F ? ModParticles.LAUNCH_BILLOW_LIT.get() : ModParticles.LAUNCH_BILLOW.get(),
+                    x + Math.cos(angle) * distance, y + 0.2 + random.nextDouble() * 1.2, z + Math.sin(angle) * distance,
+                    Math.cos(angle) * speed, 0.04 + random.nextDouble() * (liftoff ? 0.16 : 0.08), Math.sin(angle) * speed);
+        }
+        // Et par le carneau, un long jet horizontal qui jaillit loin du pas de tir avant de s'élever en champignon.
+        int plume = amount(3.2 * strength * power);
+        for (int i = 0; i < plume; i++) {
+            double speed = 0.8 + random.nextDouble() * 0.9;
+            far(random.nextFloat() < 0.3F ? ModParticles.LAUNCH_BILLOW_LIT.get() : ModParticles.LAUNCH_BILLOW.get(),
+                    mouthX + px * spread(0.7), y - 0.4 + random.nextDouble() * 0.8, mouthZ + pz * spread(0.7),
+                    dx * speed + px * spread(0.25), 0.05 + random.nextDouble() * 0.14, dz * speed + pz * spread(0.25));
         }
         // Escarbilles arrachées au carneau, et voile de chaleur au-dessus de lui et autour de la table.
         int embers = amount(2.0 * strength);
@@ -413,6 +494,12 @@ final class LaunchEffects {
             double angle = random.nextDouble() * Math.PI * 2;
             double distance = random.nextDouble() * (radius + 0.5);
             near(ModParticles.VAPOR.get(), x + Math.cos(angle) * distance, y + 0.05, z + Math.sin(angle) * distance, 0.0, 0.03, 0.0);
+        }
+        if (strength > 0.25F && random.nextFloat() < 0.5F * strength) {
+            // Le carneau exhale encore de grosses bouffées de vapeur, qui montent lentement.
+            double along = 0.5 + random.nextDouble() * (radius + 0.6);
+            far(ModParticles.LAUNCH_BILLOW.get(), x + dx * along + px * spread(0.6), y - 0.2, z + dz * along + pz * spread(0.6),
+                    dx * 0.05, 0.06 + random.nextDouble() * 0.05, dz * 0.05);
         }
         heat(strength * 0.6F);
     }
