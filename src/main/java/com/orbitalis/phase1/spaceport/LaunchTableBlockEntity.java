@@ -287,9 +287,8 @@ public class LaunchTableBlockEntity extends BlockEntity {
 
     // Pilotage. L'attitude de la fusée (son orientation sur ses trois axes) est tenue par RocketAttitude ; l'assiette
     // est l'angle de son nez au-dessus de l'horizon : 90° à la verticale, 0° à plat.
-    /** Durée de la montée verticale, le temps de dégager la tour, puis durée du basculement vers la trajectoire, en ticks. */
+    /** Durée minimale de la montée verticale, le temps de dégager la tour, en ticks. */
     private static final double TOWER_CLEAR_TICKS = 70.0;
-    private static final double PITCH_OVER_TICKS = 150.0;
     /** Écart au-dessous duquel le pilotage ne coûte rien, en degrés, et vitesse que la fusée peut perdre sans manquer sa destination, en m/s. */
     private static final double FREE_ANGLE = 7.0;
     private static final double LOSS_GRACE = 400.0;
@@ -3536,9 +3535,10 @@ public class LaunchTableBlockEntity extends BlockEntity {
         }
         double seconds = tick / 20.0;
         double height = ASCENT_RATE * seconds * seconds;
-        double along = FlightProfile.downrangeAtHeight(rocketStats(), height) - FlightProfile.downrangeAtHeight(rocketStats(), 0.0);
-        double clear = Math.clamp((tick - clearTicks()) / PITCH_OVER_TICKS, 0.0, 1.0);
-        along *= clear * clear * (3.0 - 2.0 * clear);
+        // L'arc commence au-dessus de la tour : en dessous, la fusée monte droit. Il part à la verticale (sa pente est
+        // nulle au départ), si bien que la montée droite et l'arc se raccordent sans coin.
+        double above = Math.max(0.0, height - clearHeight());
+        double along = FlightProfile.downrangeAtHeight(rocketStats(), above) - FlightProfile.downrangeAtHeight(rocketStats(), 0.0);
         return new org.joml.Vector3d(trenchDirection.getStepX() * along, height, trenchDirection.getStepZ() * along);
     }
 
@@ -3547,6 +3547,12 @@ public class LaunchTableBlockEntity extends BlockEntity {
      * tour, avec de la marge. Une fusée habitée tourne autour de sa cabine : en se couchant, son pied part en
      * arrière, et balaierait le pas de tir s'il n'était pas déjà plus haut que tout.
      */
+    /** Hauteur que la fusée gagne en montant droit, le temps de dégager sa tour (voir {@link #clearTicks}), en blocs. */
+    private double clearHeight() {
+        double seconds = clearTicks() / 20.0;
+        return ASCENT_RATE * seconds * seconds;
+    }
+
     private double clearTicks() {
         // Les mâts paratonnerres dépassent la tour : on compte large, et jamais moins que la hauteur de la fusée.
         double top = Math.max(complex.towerHeight() * 1.25, hasRocket() ? rocketShape().height() : 0.0) + 14.0;

@@ -158,15 +158,27 @@ public final class FlightProfile {
     /** Pas, en blocs de hauteur, de la table du chemin dans le monde, et hauteur qu'elle couvre. */
     private static final double PATH_STEP = 2.0;
     private static final double PATH_HEIGHT = 2_400.0;
-    private static final java.util.Map<FlightSimulation, double[]> PATHS = new java.util.WeakHashMap<>();
+    private static final java.util.Map<FlightSimulation, double[][]> PATHS = new java.util.WeakHashMap<>();
+    /** Vitesse la plus grande à laquelle la course s'incline, en degrés par bloc de hauteur. */
+    private static final double MAX_TURN = 0.3;
+    /** Hauteur sur laquelle la course bascule de la verticale au virage gravitationnel, en blocs. */
+    private static final double PITCH_OVER_HEIGHT = 60.0;
+    /** Fusée-sonde : son inclinaison au départ, en degrés depuis la verticale, et la courbure de son arc. */
+    private static final double SOUNDING_TILT = 4.0;
+    private static final double SOUNDING_BEND = 1.2E-4;
 
     /**
      * La forme de la trajectoire dans le monde : à quelle distance du pas de tir, le long du tir, passe la fusée quand
      * elle est à cette hauteur, en blocs. C'est celle du vol calculé, à l'échelle du monde (16 blocs par km au sol
      * comme en altitude) : un vrai virage gravitationnel. La fusée monte d'abord presque droit, puis sa course se
      * couche d'elle-même, en un arc régulier, à mesure que la pesanteur l'infléchit et qu'elle prend de la vitesse
-     * horizontale. Une fusée-sonde, qui ne vise pas l'orbite, monte droit. Au-delà du sommet du vol calculé, l'arc se
-     * prolonge selon sa dernière pente.
+     * horizontale. Au-delà du sommet du vol calculé, l'arc se prolonge selon sa dernière pente.
+     * <p>
+     * Le vol calculé n'est relevé qu'une fois par seconde : relié point à point, il ferait une ligne brisée, et le nez
+     * changerait d'inclinaison par à-coups à chaque coin. La pente de la course est donc lissée, puis on la force à ne
+     * jamais se redresser (en virage gravitationnel, la course ne fait que se coucher), et la courbe en est l'intégrale :
+     * un arc sans coin ni ondulation, que le nez suit en tournant sans à-coups. Une fusée-sonde, que le vol calculé fait
+     * monter droit, part comme les vraies un peu inclinée ({@link #SOUNDING_TILT}°) et décrit un arc léger.
      * <p>
      * La course au sol est ramenée à {@link #GROUND_SCALE} de sa longueur : à l'échelle exacte, une fusée habitée
      * filerait à plus de cent blocs par seconde au-dessus du monde avant de passer dans l'espace, plus vite que le
@@ -174,21 +186,93 @@ public final class FlightProfile {
      */
     public static synchronized double downrangeAtHeight(RocketStats stats, double height) {
         FlightSimulation flight = flight(stats);
-        double[] path = PATHS.get(flight);
+        double[][] path = PATHS.get(flight);
         if (path == null) {
-            path = path(flight);
+            path = smoothPath(rawPath(flight));
             PATHS.put(flight, path);
         }
+        // Entre deux nœuds, la pente varie linéairement : la distance en est l'intégrale exacte, et la courbe n'a pas de coin.
+        double[] along = path[0];
+        double[] slope = path[1];
+        int last = along.length - 1;
         double at = Math.max(0.0, height) / PATH_STEP;
         int index = (int) Math.floor(at);
-        if (index >= path.length - 1) {
-            double slope = path[path.length - 1] - path[path.length - 2];
-            return path[path.length - 1] + slope * (at - (path.length - 1));
+        if (index >= last) {
+            return along[last] + slope[last] * (Math.max(0.0, height) - last * PATH_STEP);
         }
-        return path[index] + (path[index + 1] - path[index]) * (at - index);
+        double u = (at - index) * PATH_STEP;
+        return along[index] + slope[index] * u + (slope[index + 1] - slope[index]) * u * u / (2.0 * PATH_STEP);
     }
 
-    private static double[] path(FlightSimulation flight) {
+    /**
+     * La pente de la course (blocs au sol par bloc de hauteur) à chaque nœud, lissée sur une fenêtre qui s'élargit avec
+     * l'altitude, puis forcée à ne jamais diminuer ; et la distance au sol qui en découle. Rend {distances, pentes}.
+     */
+    private static double[][] smoothPath(double[] raw) {
+        int count = raw.length;
+        double[] slope = new double[count];
+        for (int k = 0; k < count - 1; k++) {
+            slope[k] = (raw[k + 1] - raw[k]) / PATH_STEP;
+        }
+        slope[count - 1] = slope[count - 2];
+        boolean sounding = raw[Math.min(count - 1, (int) (400.0 / PATH_STEP))] < 2.0;
+        double[] smooth = new double[count];
+        for (int k = 0; k < count; k++) {
+            double height = k * PATH_STEP;
+            if (sounding) {
+                // La fusée-sonde : elle s'incline en douceur sur ses 80 premiers blocs, puis la pesanteur courbe peu à peu
+                // sa course.
+                double tilt = Math.min(1.0, height / 80.0);
+                smooth[k] = Math.tan(Math.toRadians(SOUNDING_TILT)) * tilt * tilt * (3.0 - 2.0 * tilt) + 2.0 * SOUNDING_BEND * height;
+                continue;
+            }
+            double sigma = (12.0 + 0.05 * height) / PATH_STEP;
+            int reach = (int) Math.ceil(3.0 * sigma);
+            double sum = 0.0;
+            double weights = 0.0;
+            for (int j = Math.max(0, k - reach); j <= Math.min(count - 1, k + reach); j++) {
+                double w = Math.exp(-0.5 * (j - k) * (j - k) / (sigma * sigma));
+                sum += w * slope[j];
+                weights += w;
+            }
+            // La bascule : la course part de la verticale et rejoint le virage gravitationnel sur les premiers blocs, sans coin.
+            double kick = Math.min(1.0, height / PITCH_OVER_HEIGHT);
+            smooth[k] = Math.max(0.0, sum / weights) * kick * kick * (3.0 - 2.0 * kick);
+        }
+        // L'inclinaison de la course (depuis la verticale) ne fait que croître, et jamais plus vite que MAX_TURN : là où
+        // le vol calculé tourne trop sec, l'arc le rejoint un peu plus haut. Puis elle est lissée une dernière fois.
+        double[] angle = new double[count];
+        for (int k = 0; k < count; k++) {
+            angle[k] = Math.atan(smooth[k]);
+            if (k > 0) {
+                angle[k] = Math.clamp(angle[k], angle[k - 1], angle[k - 1] + Math.toRadians(MAX_TURN) * PATH_STEP);
+            }
+        }
+        double soft = 6.0 / PATH_STEP;
+        int span = (int) Math.ceil(3.0 * soft);
+        for (int k = 0; k < count; k++) {
+            double sum = 0.0;
+            double weights = 0.0;
+            for (int j = Math.max(0, k - span); j <= Math.min(count - 1, k + span); j++) {
+                double w = Math.exp(-0.5 * (j - k) * (j - k) / (soft * soft));
+                sum += w * angle[j];
+                weights += w;
+            }
+            smooth[k] = Math.tan(Math.min(Math.toRadians(85.0), sum / weights));
+        }
+        smooth[0] = 0.0;
+        for (int k = 1; k < count; k++) {
+            smooth[k] = Math.max(smooth[k], smooth[k - 1]);
+        }
+        double[] along = new double[count];
+        for (int k = 1; k < count; k++) {
+            along[k] = along[k - 1] + (smooth[k - 1] + smooth[k]) * 0.5 * PATH_STEP;
+        }
+        return new double[][] {along, smooth};
+    }
+
+    /** La course au sol du vol calculé, relevée tous les {@link #PATH_STEP} blocs de hauteur, point à point. */
+    private static double[] rawPath(FlightSimulation flight) {
         int count = (int) (PATH_HEIGHT / PATH_STEP) + 1;
         double[] path = new double[count];
         int samples = 4000;

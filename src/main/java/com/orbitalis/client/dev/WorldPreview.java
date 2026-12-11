@@ -2838,26 +2838,7 @@ public final class WorldPreview {
         SHOTS.add(new Shot("tm_crewed_pad", null, -44.0, -48.0, 62.0, 140.0F, 12.0F, 80));
         // Le lancement vu du sol, sur ce pas de tir : le compte à rebours part, on attend T-5 s, puis une image toutes les
         // 6 ticks jusqu'à T+7 s, et la montée en levant les yeux.
-        SHOTS.add(new Shot("tm_fx_launch", level -> {
-            run(level, "gamemode spectator @a");
-            run(level, "time set noon");
-            if (level.getBlockEntity(new BlockPos(-62, -60, 40)) instanceof LaunchTableBlockEntity table) {
-                // Un lanceur de satellites, sans équipage : c'est la table qui le dessine, sur sa vraie trajectoire.
-                table.removeRocket();
-                table.setRocket(com.orbitalis.core.creative.CreativeRockets.satelliteLauncher());
-                table.refresh(level);
-                table.setReliable(true);
-                table.getPower().generate(LaunchTableBlockEntity.POWER_CAPACITY);
-                table.command(com.orbitalis.phase1.spaceport.LaunchStep.VALVES, "preview");
-                for (net.minecraft.world.level.material.Fluid fluid : new net.minecraft.world.level.material.Fluid[] {ModFluids.RP1.get(),
-                        ModFluids.LIQUID_OXYGEN.get(), ModFluids.LIQUID_HYDROGEN.get(), ModFluids.LIQUID_METHANE.get()}) {
-                    table.fill(fluid, 1_000_000, false);
-                }
-                boolean started = table.startCountdown("preview");
-                com.orbitalis.Orbitalis.LOGGER.info("APERCU lancement vu du sol : compte à rebours {}, plein {}, en service {}, manque {}", started,
-                        table.isFuelled(), table.isOperational(), table.getComplex().missing());
-            }
-        }, -38.0, -57.0, 62.0, 130.0F, -12.0F, 500));
+        SHOTS.add(new Shot("tm_fx_launch", WorldPreview::launchFromTestPad, -38.0, -57.0, 62.0, 130.0F, -12.0F, 500));
         for (int frame = 0; frame < 40; frame++) {
             SHOTS.add(new Shot("tm_fx_%02d".formatted(frame), null, -38.0, -57.0, 62.0, 130.0F, -12.0F, 6));
         }
@@ -2869,6 +2850,20 @@ public final class WorldPreview {
             SHOTS.add(new Shot("tm_fx_follow_%02d".formatted(frame), level -> followRocket(level, new BlockPos(-62, -60, 40)), Double.NaN, 0.0, 0.0,
                     0.0F, 0.0F, 8));
         }
+        // La trajectoire vue de côté, à 230 blocs : tout l'arc tient dans l'image, du pas de tir à la sortie de vue (le
+        // client des captures voit à 16 tronçons, avec un champ de 90°). Une image par seconde de T-1 à T+24. La table doit
+        // continuer de compter si loin du joueur : la distance de simulation passe à 16 tronçons, le temps de la scène.
+        SHOTS.add(new Shot("tm_side_launch", level -> {
+            level.getServer().getPlayerList().setSimulationDistance(16);
+            launchFromTestPad(level);
+        }, 32.0, 148.0, 270.0, 180.0F, 0.0F, 560));
+        for (int frame = 0; frame < 26; frame++) {
+            SHOTS.add(new Shot("tm_side_%02d".formatted(frame), null, 32.0, 148.0, 270.0, 180.0F, 0.0F, 16));
+        }
+        // Puis depuis le sol, au sud du pas de tir, en levant les yeux vers l'arc.
+        SHOTS.add(new Shot("tm_side_pad_00", null, -62.0, -58.0, 90.0, 180.0F, -38.0F, 10));
+        SHOTS.add(new Shot("tm_side_pad_01", level -> level.getServer().getPlayerList().setSimulationDistance(12), -62.0, -58.0, 90.0, 160.0F,
+                -30.0F, 10));
         SHOTS.add(new Shot("tm_machines", null, -22.0, -58.2, 14.8, 180.0F, 24.0F, 80));
         // Les fusées du catalogue : en blocs au premier rang, assemblées au second.
         SHOTS.add(new Shot("tm_rockets", null, -14.0, -38.0, 22.0, -50.0F, 22.0F, 120));
@@ -3240,6 +3235,30 @@ public final class WorldPreview {
             // « nom* » prend toutes les vues dont le nom commence ainsi.
             SHOTS.removeIf(shot -> !names.contains(shot.name())
                     && names.stream().noneMatch(name -> name.endsWith("*") && shot.name().startsWith(name.substring(0, name.length() - 1))));
+        }
+    }
+
+    /**
+     * Sur le pas de tir « Vol habité » de la carte de test : un lanceur de satellites sans équipage (c'est la table qui
+     * le dessine, sur sa vraie trajectoire), le plein fait, et le compte à rebours de 30 secondes qui part.
+     */
+    private static void launchFromTestPad(ServerLevel level) {
+        run(level, "gamemode spectator @a");
+        run(level, "time set noon");
+        if (level.getBlockEntity(new BlockPos(-62, -60, 40)) instanceof LaunchTableBlockEntity table) {
+            table.removeRocket();
+            table.setRocket(com.orbitalis.core.creative.CreativeRockets.satelliteLauncher());
+            table.refresh(level);
+            table.setReliable(true);
+            table.getPower().generate(LaunchTableBlockEntity.POWER_CAPACITY);
+            table.command(com.orbitalis.phase1.spaceport.LaunchStep.VALVES, "preview");
+            for (net.minecraft.world.level.material.Fluid fluid : new net.minecraft.world.level.material.Fluid[] {ModFluids.RP1.get(),
+                    ModFluids.LIQUID_OXYGEN.get(), ModFluids.LIQUID_HYDROGEN.get(), ModFluids.LIQUID_METHANE.get()}) {
+                table.fill(fluid, 1_000_000, false);
+            }
+            boolean started = table.startCountdown("preview");
+            com.orbitalis.Orbitalis.LOGGER.info("APERCU lancement vu du sol : compte à rebours {}, plein {}, en service {}, manque {}", started,
+                    table.isFuelled(), table.isOperational(), table.getComplex().missing());
         }
     }
 

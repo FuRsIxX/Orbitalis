@@ -2645,30 +2645,41 @@ helper.assertTrue(table.command(LaunchStep.VALVES, agency) == null && table.areV
         flat.step(new org.joml.Vector3d(0.0, 1.0, 0.0));
         helper.assertTrue(Math.abs(flat.velocity().x - sideways) < 1.0E-9, "se redresser ne doit pas effacer la vitesse déjà prise de côté");
         com.orbitalis.phase1.spaceport.RocketMotion.testLimit = bounded;
+        // La trajectoire dans le monde, pour chaque fusée du catalogue : un arc sans coin. Elle part à la verticale (ou
+        // presque, pour une fusée-sonde) ; sa pente ne fait que se coucher, jamais se redresser ; et elle tourne en
+        // douceur, de moins de 4° tous les 10 blocs de hauteur. Les points de l'arc sont écrits au journal.
+        for (ItemStack rocket : CreativeRockets.all()) {
+            RocketStats stats = RocketStats.of(RocketItem.design(rocket));
+            String name = rocket.getHoverName().getString();
+            java.util.function.DoubleUnaryOperator ground = height -> com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, height)
+                    - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
+            helper.assertTrue(ground.applyAsDouble(20.0) < 3.0 && ground.applyAsDouble(40.0) < 8.0,
+                    name + " : la trajectoire devrait partir presque droit (" + ground.applyAsDouble(40.0) + " blocs au sol à 40 de haut)");
+            double previousAngle = 0.0;
+            for (double height = 1.0; height <= 840.0; height += 10.0) {
+                double slope = (ground.applyAsDouble(height + 1.0) - ground.applyAsDouble(height - 1.0)) / 2.0;
+                double angle = Math.toDegrees(Math.atan(slope));
+                helper.assertTrue(angle >= previousAngle - 1.0E-6, name + " : à " + (int) height + " blocs, la course se redresse ("
+                        + previousAngle + "° puis " + angle + "°)");
+                helper.assertTrue(angle - previousAngle < 4.0, name + " : à " + (int) height + " blocs, la course tourne d'un coup ("
+                        + previousAngle + "° puis " + angle + "°)");
+                previousAngle = angle;
+            }
+            StringBuilder shape = new StringBuilder();
+            for (int height = 0; height <= 840; height += 30) {
+                shape.append(String.format(java.util.Locale.ROOT, " %d:%.1f", height, ground.applyAsDouble(height)));
+            }
+            Orbitalis.LOGGER.info("Trajectoire de {} (hauteur:distance au sol, en blocs) :{}", name, shape);
+        }
         for (ItemStack rocket : List.of(CreativeRockets.all().get(2), CreativeRockets.satelliteLauncher(), CreativeRockets.crewedOrbital(),
                 CreativeRockets.stationLauncher())) {
             RocketStats stats = RocketStats.of(RocketItem.design(rocket));
             FlightSimulation flight = FlightSimulation.of(stats);
             String name = rocket.getHoverName().getString();
-            // La trajectoire dans le monde : un virage gravitationnel. Presque droite au départ, elle s'incline ensuite
-            // sans jamais revenir en arrière.
-            double[] heights = {20, 60, 120, 200, 300, 420, 600, 830};
-            StringBuilder shape = new StringBuilder();
-            double last = -1.0;
-            for (double height : heights) {
-                double along = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, height)
-                        - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
-                shape.append(String.format(java.util.Locale.ROOT, " %d:%.0f", (int) height, along));
-                helper.assertTrue(along >= last - 1.0E-6, name + " : la trajectoire ne doit pas revenir en arrière");
-                last = along;
-            }
-            Orbitalis.LOGGER.info("Trajectoire de {} (hauteur:distance au sol, en blocs) :{}", name, shape);
-            double low = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 40.0)
-                    - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
+            // Une fusée orbitale s'incline franchement avant de passer dans l'espace.
             double high = com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 830.0)
                     - com.orbitalis.phase1.spaceport.FlightProfile.downrangeAtHeight(stats, 0.0);
-            helper.assertTrue(low < 8.0 && high > 0.2 * 830.0, name + " : la trajectoire devrait monter droit puis s'incliner ("
-                    + (int) low + " blocs à 40 de haut, " + (int) high + " à 830)");
+            helper.assertTrue(high > 0.2 * 830.0, name + " : la trajectoire devrait s'incliner (" + (int) high + " blocs au sol à 830 de haut)");
             List<FlightSimulation.EventType> types = flight.events().stream().map(FlightSimulation.Event::type).toList();
             Orbitalis.LOGGER.info("Vol calculé de {} : {} s, {} km, {} m/s, marge {} kg, événements {}", name, (int) flight.duration(),
                     (int) (flight.maxAltitude() / 1000), (int) flight.speed(1.0), (int) flight.propellantLeft(), types);
