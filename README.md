@@ -81,6 +81,9 @@ You need JDK 25.
 
 Models, textures and sounds are produced by the Python scripts in `tools/`.
 
+The developer docs in [docs/](docs/README.md) describe each part of the mod: where its code lives, how it works, and how
+it is tested. Open work is tracked in the issues, one `area:` label per part.
+
 ## License
 
 All rights reserved © Azzukashi. See [LICENSE](LICENSE).
