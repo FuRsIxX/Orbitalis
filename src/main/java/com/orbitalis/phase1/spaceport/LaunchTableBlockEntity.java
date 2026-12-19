@@ -432,7 +432,6 @@ public class LaunchTableBlockEntity extends BlockEntity {
     // Côté client : dégagement de la tour et des bras, de 0 (en place) à 1 (tour reculée), animé en douceur.
     private float clearance;
     private float previousClearance;
-    private Direction trenchDirection = Direction.EAST;
     private final int[] mastHeights = new int[4];
     /** Vrai tant que les balises des mâts déposent leur lumière. */
     private boolean beaconsOn;
@@ -1535,7 +1534,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
     public org.joml.Quaternionf renderAttitude(float partialTick) {
         if (phase == Phase.FLIGHT && hasRocket()) {
             double progress = Math.min(1.0, (phaseTicks() + partialTick) / (double) flightTicks());
-            return RocketAttitude.following(trenchDirection, targetPitch(progress));
+            return RocketAttitude.following(trenchFacing(), targetPitch(progress));
         }
         return new org.joml.Quaternionf();
     }
@@ -1830,9 +1829,12 @@ public class LaunchTableBlockEntity extends BlockEntity {
         });
     }
 
-    /** Sens du carneau, relevé côté client pour orienter l'image du tablier. */
+    /**
+     * Sens du carneau : celui du plan du pas de tir, connu du serveur comme des clients. La fusée part dans ce sens, et
+     * le tablier est dessiné ainsi.
+     */
     public Direction getTrenchDirection() {
-        return trenchDirection;
+        return trenchFacing();
     }
 
     /** Hauteur du mât dressé sur chaque angle du tablier (nord-ouest, nord-est, sud-ouest, sud-est), relevée côté client. */
@@ -1846,9 +1848,6 @@ public class LaunchTableBlockEntity extends BlockEntity {
      */
     private void clientScan(Level level) {
         int radius = complex.radius();
-        if (plan != null) {
-            trenchDirection = plan.facing();
-        }
         int corner = 0;
         for (int dz = -radius; dz <= radius; dz += Math.max(1, 2 * radius)) {
             for (int dx = -radius; dx <= radius; dx += Math.max(1, 2 * radius)) {
@@ -3539,7 +3538,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
         // nulle au départ), si bien que la montée droite et l'arc se raccordent sans coin.
         double above = Math.max(0.0, height - clearHeight());
         double along = FlightProfile.downrangeAtHeight(rocketStats(), above) - FlightProfile.downrangeAtHeight(rocketStats(), 0.0);
-        return new org.joml.Vector3d(trenchDirection.getStepX() * along, height, trenchDirection.getStepZ() * along);
+        return new org.joml.Vector3d(trenchFacing().getStepX() * along, height, trenchFacing().getStepZ() * along);
     }
 
     /**
@@ -4420,7 +4419,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
         stageCuts = new int[0];
         flightDone = flightMissed = stagesPassed = reachPenalty = manualSteps = 0;
         payloadLost = false;
-        attitude.reset(trenchDirection);
+        attitude.reset(trenchFacing());
         motion.reset();
         holdChunk(true);
         collided = false;
@@ -4891,7 +4890,7 @@ public class LaunchTableBlockEntity extends BlockEntity {
         for (int k = 0; k < turned.length; k++) {
             turned[k] = input.getDoubleOr("flight_attitude_" + k, k == 3 ? 1.0 : 0.0);
         }
-        attitude.reset(trenchDirection);
+        attitude.reset(trenchFacing());
         attitude.load(turned);
         double[] moved = new double[6];
         for (int k = 0; k < moved.length; k++) {

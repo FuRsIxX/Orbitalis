@@ -37,6 +37,9 @@
 - **Affichage de vol modernisé** : les cartes du vol (décision, stabilisation, résultat, télémétrie) sont des panneaux de verre qui glissent en place ; la touche à presser est dessinée comme une touche de clavier ; les chiffres de la télémétrie défilent sans à-coups, en cases séparées. Le pilotage à la main a sa carte en haut de l'écran, avec une jauge du couloir (verte, orange, rouge) ; l'amarrage, une carte avec la distance, la vitesse, le décalage et un petit viseur où la capsule doit rester au centre.
 - **Manuel** : un premier paragraphe court est mis en avant comme « en bref », les listes ont des puces et les étapes numérotées leur numéro en couleur. Le texte des chapitres ne change pas.
 
+## Corrections
+- Une fusée partait toujours vers l'est pour le serveur, quel que soit le sens de son pas de tir : sa trajectoire, ses collisions, la chaleur au sol et le point d'impact d'une épave ne suivaient pas le sens du carneau. Ils le suivent maintenant, comme l'image.
+
 # Orbitalis — 0.11.1 (bêta)
 
 *Minecraft 26.2 · NeoForge 26.2.0.88 · JEI recommandé*
